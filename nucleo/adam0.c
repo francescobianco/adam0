@@ -5,18 +5,23 @@
  * reale. A ogni giro:
  *
  *   1. misura il tempo reale trascorso (DT) e lo taglia a max_dt;
- *   2. legge i comandi arrivati (tastiera, porta FIFO, copione);
+ *   2. legge quello che arriva: tastiera, porta FIFO, copione;
  *   3. scrive gli INGRESSI CONTINUI: DT e SENSO, sempre, a ogni giro;
- *   4. scrive gli INGRESSI A RICHIESTA (F, EVENTO) solo se c'è un evento in attesa
- *      e solo se l'ATTENZIONE, un'uscita del nucleo, tiene aperta la porta;
+ *   4. scrive gli INGRESSI A RICHIESTA solo se l'ATTENZIONE, un'uscita del nucleo, tiene
+ *      aperta la porta: un evento (F, EVENTO) e una lettera del messaggio (FT, CAR_x);
  *   5. fa un passaggio dell'anello: stato -> nascosti -> stato;
- *   6. emette le USCITE CONTINUE e racconta le regole che si accendono.
+ *   6. legge le USCITE CONTINUE: se PARLA è acceso, la lettera di VOCE_x va nella frase;
+ *      quando PARLANDO si spegne, la frase è finita.
  *
  * Il processo non sa cosa fa la rete: conosce solo il contratto del perimetro, cioè i nomi
- * DT, SENSO, F, EVENTO, ATTENZIONE e i ruoli scritti nel file dei pesi. Tutto il resto è
- * dentro i pesi.
+ * DT, SENSO, F, EVENTO, ATTENZIONE, FT, CAR_x, VOCE_x, PARLA, PARLANDO e i ruoli scritti
+ * nel file dei pesi. Tutto il resto è dentro i pesi.
  *
- * Quando lo si ferma (Ctrl-C, "dormi", SIGTERM) salva lo stato e si addormenta; al prossimo
+ * Su un terminale apre un'interfaccia: la conversazione scorre in alto, la barra di stato
+ * resta in fondo, sotto c'è il prompt. Quello che scrivi entra come messaggio, una lettera
+ * per giro; le righe che iniziano con '/' sono comandi.
+ *
+ * Quando lo si ferma (Ctrl-C, /dormi, SIGTERM) salva lo stato e si addormenta; al prossimo
  * avvio si risveglia con la memoria di prima.
  *
  *   cc -O2 -Wall -o adam0 adam0.c -lm
@@ -33,15 +38,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
 /* ------------------------------------------------------------------ utilità */
 
+static void tui_chiudi(void);
+
 static void muori(const char *fmt, ...)
 {
     va_list ap;
+    tui_chiudi();
     va_start(ap, fmt);
     fputs("adam0: ", stderr);
     vfprintf(stderr, fmt, ap);
@@ -70,13 +80,17 @@ enum { R_CONT, R_DEM, R_LAT, R_VIS, R_OUT, N_RUOLI };
 static const char *RUOLI[N_RUOLI] = {
     "ingresso_continuo", "ingresso_a_richiesta", "memoria_latente", "memoria_visibile", "uscita_continua"};
 
+/* Matrice sparsa per righe. */
+typedef struct { int righe; int *inizio, *col; double *val; } Sparsa;
+
 typedef struct {
     int n, h;
     char (*nome)[32];
     int *ruolo;
     char (*hnome)[48];
     int *step, *narra;
-    double *W1, *b1, *W2, *b2, *nascita;
+    Sparsa W1, W2;
+    double *b1, *b2, *nascita;
     double max_dt;
 } Rete;
 
@@ -122,6 +136,28 @@ static void leggi_vettore(FILE *f, double *v, size_t k, const char *cosa)
     for (size_t i = 0; i < k; i++) v[i] = leggi_num(f, cosa);
 }
 
+/* Legge "nnz" terne (riga colonna valore) ordinate per riga. */
+static void leggi_sparsa(FILE *f, Sparsa *S, int righe, int colonne, const char *cosa)
+{
+    long nnz = (long)leggi_num(f, cosa);
+    if (nnz < 0) muori("%s: numero di pesi non valido", cosa);
+    S->righe = righe;
+    S->inizio = alloca_zero(righe + 1, sizeof(int));
+    S->col = alloca_zero(nnz, sizeof(int));
+    S->val = alloca_zero(nnz, sizeof(double));
+    int prec = 0;
+    for (long k = 0; k < nnz; k++) {
+        int i = (int)leggi_num(f, cosa), j = (int)leggi_num(f, cosa);
+        double v = leggi_num(f, cosa);
+        if (i < prec || i >= righe || j < 0 || j >= colonne) muori("%s: peso fuori posto (%d, %d)", cosa, i, j);
+        prec = i;
+        S->inizio[i + 1]++;
+        S->col[k] = j;
+        S->val[k] = v;
+    }
+    for (int i = 0; i < righe; i++) S->inizio[i + 1] += S->inizio[i];
+}
+
 static void carica_pesi(const char *percorso, Rete *r)
 {
     FILE *f = fopen(percorso, "r");
@@ -129,11 +165,11 @@ static void carica_pesi(const char *percorso, Rete *r)
     char b[64];
     memset(r, 0, sizeof *r);
     aspetta(f, "ADAM0-PESI");
-    if ((int)leggi_num(f, "versione") != 1) muori("versione dei pesi non supportata");
+    if ((int)leggi_num(f, "versione") != 2) muori("versione dei pesi non supportata: rigenera con genera_pesi.py");
 
     aspetta(f, "STATO");
     r->n = (int)leggi_num(f, "dimensione dello stato");
-    if (r->n <= 0 || r->n > 100000) muori("dimensione dello stato non valida");
+    if (r->n <= 0 || r->n > 1000000) muori("dimensione dello stato non valida");
     r->nome = alloca_zero(r->n, sizeof *r->nome);
     r->ruolo = alloca_zero(r->n, sizeof *r->ruolo);
     for (int i = 0; i < r->n; i++) {
@@ -162,15 +198,12 @@ static void carica_pesi(const char *percorso, Rete *r)
         r->narra[j] = (int)leggi_num(f, "narra");
     }
 
-    size_t nh = (size_t)r->n * r->h;
-    r->W1 = alloca_zero(nh, sizeof(double));
     r->b1 = alloca_zero(r->h, sizeof(double));
-    r->W2 = alloca_zero(nh, sizeof(double));
     r->b2 = alloca_zero(r->n, sizeof(double));
     r->nascita = alloca_zero(r->n, sizeof(double));
-    aspetta(f, "W1"); leggi_vettore(f, r->W1, nh, "W1");
+    aspetta(f, "W1"); leggi_sparsa(f, &r->W1, r->h, r->n, "W1");
     aspetta(f, "B1"); leggi_vettore(f, r->b1, r->h, "B1");
-    aspetta(f, "W2"); leggi_vettore(f, r->W2, nh, "W2");
+    aspetta(f, "W2"); leggi_sparsa(f, &r->W2, r->n, r->h, "W2");
     aspetta(f, "B2"); leggi_vettore(f, r->b2, r->n, "B2");
     aspetta(f, "NASCITA"); leggi_vettore(f, r->nascita, r->n, "NASCITA");
 
@@ -187,31 +220,36 @@ static void carica_pesi(const char *percorso, Rete *r)
     fclose(f);
 }
 
-static int trova(const Rete *r, const char *nome, int ruolo)
+static int cerca(const Rete *r, const char *nome)
 {
     for (int i = 0; i < r->n; i++)
-        if (!strcmp(r->nome[i], nome)) {
-            if (r->ruolo[i] != ruolo)
-                muori("il neurone %s deve avere ruolo %s", nome, RUOLI[ruolo]);
-            return i;
-        }
-    muori("il perimetro richiede un neurone %s (%s)", nome, RUOLI[ruolo]);
+        if (!strcmp(r->nome[i], nome)) return i;
     return -1;
+}
+
+static int trova(const Rete *r, const char *nome, int ruolo, int obbligatorio)
+{
+    int i = cerca(r, nome);
+    if (i < 0) {
+        if (obbligatorio) muori("il perimetro richiede un neurone %s (%s)", nome, RUOLI[ruolo]);
+        return -1;
+    }
+    if (r->ruolo[i] != ruolo) muori("il neurone %s deve avere ruolo %s", nome, RUOLI[ruolo]);
+    return i;
 }
 
 /* Un giro dell'anello: s -> h -> s2. */
 static void passo(const Rete *r, const double *s, double *h, double *s2)
 {
+    const Sparsa *A = &r->W1, *B = &r->W2;
     for (int j = 0; j < r->h; j++) {
-        const double *w = r->W1 + (size_t)j * r->n;
         double a = r->b1[j];
-        for (int i = 0; i < r->n; i++) a += w[i] * s[i];
+        for (int k = A->inizio[j]; k < A->inizio[j + 1]; k++) a += A->val[k] * s[A->col[k]];
         h[j] = r->step[j] ? (a > 0 ? 1.0 : 0.0) : (a > 0 ? a : 0.0);
     }
     for (int i = 0; i < r->n; i++) {
-        const double *w = r->W2 + (size_t)i * r->h;
         double a = r->b2[i];
-        for (int j = 0; j < r->h; j++) a += w[j] * h[j];
+        for (int k = B->inizio[i]; k < B->inizio[i + 1]; k++) a += B->val[k] * h[B->col[k]];
         s2[i] = a;
     }
 }
@@ -234,8 +272,7 @@ static int carica_stato(const char *percorso, const Rete *r, double *s)
         }
     }
     fclose(f);
-    if (!ok) muori("stato '%s' illeggibile o di un'altra rete: spostalo o usa --rinasci", percorso);
-    return 1;
+    return ok ? 1 : -1;
 }
 
 static void salva_stato(const char *percorso, const Rete *r, const double *s)
@@ -253,34 +290,248 @@ static void salva_stato(const char *percorso, const Rete *r, const double *s)
     if (rename(tmp, percorso)) fprintf(stderr, "adam0: rename fallito: %s\n", strerror(errno));
 }
 
+/* ------------------------------------------------------------------ l'interfaccia nel terminale */
+
+typedef struct {
+    int on, H, W;
+    char riga[1024];   /* quello che stai scrivendo */
+    size_t len;
+    char vivo[1024];   /* la frase che Adam0 sta dicendo */
+    int esc;           /* dentro una sequenza di escape della tastiera */
+    struct termios orig;
+} Tui;
+
+static Tui T;
+static volatile sig_atomic_t ridimensiona = 0;
+static void al_winch(int sig) { (void)sig; ridimensiona = 1; }
+
+static void tui_misura(void)
+{
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row >= 8 && ws.ws_col >= 20) {
+        T.H = ws.ws_row;
+        T.W = ws.ws_col;
+    } else {
+        T.H = 24;
+        T.W = 80;
+    }
+}
+
+static void tui_prompt(void)
+{
+    const char *p = T.riga;
+    while (strlen(p) > (size_t)(T.W > 10 ? T.W - 6 : 4)) p++;
+    printf("\x1b[%d;1H\x1b[2K\x1b[1mtu>\x1b[0m %s", T.H, p);
+    fflush(stdout);
+}
+
+static void tui_vivo(void)
+{
+    printf("\x1b[%d;1H\x1b[2K", T.H - 3);
+    if (T.vivo[0]) printf("\x1b[1;36madam0>\x1b[0m \x1b[36m%s\x1b[0m", T.vivo);
+}
+
+/* Una riga nella conversazione: scorre sopra la frase in corso. */
+static void tui_riga(const char *testo)
+{
+    printf("\x1b[%d;1H\x1b[2K%s\n", T.H - 3, testo);
+    tui_vivo();
+    tui_prompt();
+}
+
+static void tui_regione(void)
+{
+    printf("\x1b[2J\x1b[1;%dr", T.H - 3);
+}
+
+static void tui_avvia(void)
+{
+    tcgetattr(STDIN_FILENO, &T.orig);
+    struct termios t = T.orig;
+    t.c_lflag &= ~(ICANON | ECHO);
+    t.c_cc[VMIN] = 0;
+    t.c_cc[VTIME] = 0;
+    tcsetattr(STDIN_FILENO, TCSANOW, &t);
+    tui_misura();
+    printf("\x1b[?7l");
+    tui_regione();
+    T.on = 1;
+    struct sigaction sa = {0};
+    sa.sa_handler = al_winch;
+    sigaction(SIGWINCH, &sa, NULL);
+}
+
+static void tui_chiudi(void)
+{
+    if (!T.on) return;
+    T.on = 0;
+    printf("\x1b[r\x1b[?7h\x1b[%d;1H\x1b[2K\n", T.H);
+    fflush(stdout);
+    tcsetattr(STDIN_FILENO, TCSANOW, &T.orig);
+}
+
+/* Larghezza a schermo, contando i caratteri UTF-8 e saltando le sequenze di escape. */
+static int larghezza(const char *s)
+{
+    int w = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == 0x1b) {
+            while (*p && !isalpha(*p)) p++;
+            if (!*p) break;
+            continue;
+        }
+        if ((*p & 0xC0) != 0x80) w++;
+    }
+    return w;
+}
+
+static void tui_barra(int riga, const char *testo)
+{
+    int pad = T.W - larghezza(testo);
+    printf("\x1b[%d;1H\x1b[7m%s%*s\x1b[0m", riga, testo, pad > 0 ? pad : 0, "");
+}
+
+static void barretta(char *out, size_t cap, double v, int larg)
+{
+    if (v < 0) v = 0;
+    if (v > 1) v = 1;
+    int pieni = (int)lround(v * larg);
+    size_t k = 0;
+    out[0] = 0;
+    for (int i = 0; i < larg && k + 4 < cap; i++) k += (size_t)snprintf(out + k, cap - k, "%s", i < pieni ? "█" : "░");
+}
+
 /* ------------------------------------------------------------------ il mondo */
 
+#define CODA 8192
 typedef struct {
     double senso;      /* valore che il mondo riscrive in SENSO a ogni giro */
     int attesa;        /* c'è un evento che aspetta la porta aperta */
     double evento;
-    int avvisato;      /* già detto che l'evento aspetta */
+    int avvisato, avvisato_testo;
     int stampa_stato;
+    int coda[CODA];    /* lettere del messaggio, come indici dei neuroni CAR_x */
+    int testa, fondo;
+    int racconto;      /* racconta le regole che si accendono */
 } Mondo;
 
 static volatile sig_atomic_t fermati = 0;
 static void al_segnale(int sig) { (void)sig; fermati = 1; }
 
-static double t_sim = 0; /* tempo dell'anello, per le righe del racconto */
+static double t_sim = 0;
 static int traccia = 0;
 
-static void racconta(const char *fmt, ...)
+/* Ogni riga che non è la barra passa da qui. stile: 0 racconto, 1 tu, 2 adam0, 3 sistema */
+static void scrivi(int stile, const char *testo)
 {
+    if (T.on) {
+        char b[2048];
+        switch (stile) {
+        case 0: snprintf(b, sizeof b, "\x1b[2m  · %s\x1b[0m", testo); break;
+        case 1: snprintf(b, sizeof b, "\x1b[1mtu>\x1b[0m %s", testo); break;
+        case 2: snprintf(b, sizeof b, "\x1b[1;36madam0>\x1b[0m \x1b[36m%s\x1b[0m", testo); break;
+        default: snprintf(b, sizeof b, "\x1b[33m%s\x1b[0m", testo);
+        }
+        tui_riga(b);
+    } else {
+        const char *pre = stile == 2 ? "adam0> " : stile == 1 ? "tu> " : "";
+        printf(traccia ? "# [%8.2f s] %s%s\n" : "[%8.2f s] %s%s\n", t_sim, pre, testo);
+        fflush(stdout);
+    }
+}
+
+static void racconta(int stile, const char *fmt, ...)
+{
+    char b[1024];
     va_list ap;
     va_start(ap, fmt);
-    printf(traccia ? "# [%8.2f s] " : "[%8.2f s] ", t_sim);
-    vprintf(fmt, ap);
-    putchar('\n');
-    fflush(stdout);
+    vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
+    scrivi(stile, b);
 }
 
 static double taglia01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+
+/* Il contratto del testo: quali neuroni sono l'orecchio e quali la voce. */
+typedef struct {
+    int iFT, iSPAZIO, iINVIO, iPARLA, iPARLANDO;
+    int car[256];          /* lettera ascii -> neurone CAR_x */
+    int nvoce, voce_i[128];
+    char voce_c[128];
+} Testo;
+
+static Testo X;
+
+static void prepara_testo(const Rete *r)
+{
+    static const struct { const char *nome; char c; } SPECIALI[] = {
+        {"spazio", ' '}, {"punto", '.'}, {"virgola", ','}, {"esclamativo", '!'},
+        {"domanda", '?'}, {"duepunti", ':'}, {"apostrofo", '\''}};
+    for (int k = 0; k < 256; k++) X.car[k] = -1;
+    X.iFT = trova(r, "FT", R_DEM, 0);
+    X.iSPAZIO = trova(r, "CAR_spazio", R_DEM, 0);
+    X.iINVIO = trova(r, "CAR_invio", R_DEM, 0);
+    X.iPARLA = trova(r, "PARLA", R_OUT, 0);
+    X.iPARLANDO = trova(r, "PARLANDO", R_OUT, 0);
+    for (int i = 0; i < r->n; i++) {
+        const char *nm = r->nome[i];
+        if (!strncmp(nm, "CAR_", 4) && strlen(nm) == 5) X.car[(unsigned char)nm[4]] = i;
+        if (!strncmp(nm, "VOCE_", 5) && X.nvoce < 128) {
+            const char *suf = nm + 5;
+            char c = 0;
+            if (strlen(suf) == 1) c = suf[0];
+            for (size_t k = 0; k < sizeof SPECIALI / sizeof *SPECIALI; k++)
+                if (!strcmp(suf, SPECIALI[k].nome)) c = SPECIALI[k].c;
+            if (c) {
+                X.voce_i[X.nvoce] = i;
+                X.voce_c[X.nvoce++] = c;
+            }
+        }
+    }
+}
+
+static int ha_orecchio(void) { return X.iFT >= 0 && X.iSPAZIO >= 0 && X.iINVIO >= 0; }
+
+static void accoda(Mondo *m, int neurone)
+{
+    if ((m->fondo + 1) % CODA == m->testa) return; /* coda piena: la lettera si perde */
+    m->coda[m->fondo] = neurone;
+    m->fondo = (m->fondo + 1) % CODA;
+}
+
+static int in_coda(const Mondo *m) { return (m->fondo - m->testa + CODA) % CODA; }
+
+/* Normalizza il messaggio: minuscole, vocali accentate senza accento, il resto è spazio. */
+static void messaggio(Mondo *m, const char *testo)
+{
+    if (!ha_orecchio()) {
+        racconta(3, "questa rete non ha l'orecchio: niente neuroni FT e CAR_x");
+        return;
+    }
+    int spazio = 1;
+    for (const unsigned char *p = (const unsigned char *)testo; *p; p++) {
+        int c = tolower(*p);
+        if (*p == 0xC3 && p[1]) {
+            unsigned char d = p[1] | 0x20;
+            c = d >= 0xA0 && d <= 0xA5 ? 'a' : d >= 0xA8 && d <= 0xAB ? 'e' : d >= 0xAC && d <= 0xAF ? 'i'
+              : d >= 0xB2 && d <= 0xB6 ? 'o' : d >= 0xB9 && d <= 0xBC ? 'u' : ' ';
+            p++;
+        } else if (*p >= 0x80) {
+            c = ' ';
+        }
+        int n = c < 256 ? X.car[c] : -1;
+        if (n < 0 || c == ' ') {
+            if (!spazio) accoda(m, X.iSPAZIO);
+            spazio = 1;
+        } else {
+            accoda(m, n);
+            spazio = 0;
+        }
+    }
+    if (!spazio) accoda(m, X.iSPAZIO);
+    accoda(m, X.iINVIO);
+    m->avvisato_testo = 0;
+}
 
 static void comando(Mondo *m, char *riga)
 {
@@ -288,28 +539,39 @@ static void comando(Mondo *m, char *riga)
     char *e = riga + strlen(riga);
     while (e > riga && isspace((unsigned char)e[-1])) *--e = 0;
     if (!*riga) return;
+    if (*riga != '/') {
+        if (!T.on) racconta(1, "%s", riga);
+        messaggio(m, riga);
+        return;
+    }
+    riga++;
     char parola[32] = "";
     double x = NAN;
     int k = sscanf(riga, "%31s %lf", parola, &x);
     if (!strcmp(parola, "evento") || !strcmp(parola, "e")) {
         double v = k == 2 ? taglia01(x) : 1.0;
-        if (v <= 0) { racconta("un evento d'intensità 0 non è un evento"); return; }
-        if (m->attesa) racconta("porta: l'evento %.2f sostituisce quello in attesa", m->evento);
+        if (v <= 0) { racconta(3, "un evento d'intensità 0 non è un evento"); return; }
+        if (m->attesa) racconta(3, "porta: l'evento %.2f sostituisce quello in attesa", m->evento);
         m->attesa = 1;
         m->evento = v;
         m->avvisato = 0;
     } else if (!strcmp(parola, "senso") || !strcmp(parola, "s")) {
-        if (k != 2) { racconta("uso: senso <0..1>"); return; }
+        if (k != 2) { racconta(3, "uso: /senso <0..1>"); return; }
         m->senso = taglia01(x);
-        racconta("mondo: SENSO = %.2f, riscritto a ogni giro", m->senso);
+        racconta(3, "mondo: SENSO = %.2f, riscritto a ogni giro", m->senso);
     } else if (!strcmp(parola, "stato")) {
         m->stampa_stato = 1;
+    } else if (!strcmp(parola, "racconto")) {
+        m->racconto = !m->racconto;
+        racconta(3, "racconto delle regole %s", m->racconto ? "acceso" : "spento");
     } else if (!strcmp(parola, "dormi") || !strcmp(parola, "esci")) {
         fermati = 1;
     } else if (!strcmp(parola, "aiuto") || !strcmp(parola, "?")) {
-        racconta("comandi: evento [0..1] · senso <0..1> · stato · dormi");
+        racconta(3, "scrivi una frase e premi invio: entra una lettera per giro, se l'attenzione è aperta");
+        racconta(3, "parole che conosce: ciao · chi sei · come stai · grazie · zitto");
+        racconta(3, "comandi: /evento [0..1] · /senso <0..1> · /stato · /racconto · /dormi");
     } else {
-        racconta("comando sconosciuto: %s (scrivi aiuto)", riga);
+        racconta(3, "comando sconosciuto: /%s (scrivi /aiuto)", riga);
     }
 }
 
@@ -341,7 +603,47 @@ static void leggi_porta(Porta *p, Mondo *m)
     }
 }
 
-typedef struct { long giro; char testo[128]; } Battuta;
+/* La tastiera dell'interfaccia: un tasto alla volta. */
+static void leggi_tasti(Mondo *m)
+{
+    unsigned char b[256];
+    ssize_t k;
+    while ((k = read(STDIN_FILENO, b, sizeof b)) > 0) {
+        for (ssize_t i = 0; i < k; i++) {
+            unsigned char c = b[i];
+            if (T.esc) {
+                if (T.esc == 1 && c != '[' && c != 'O') T.esc = 0;
+                else if (T.esc == 1) T.esc = 2;
+                else if (c >= 0x40 && c <= 0x7E) T.esc = 0;
+                continue;
+            }
+            if (c == 0x1b) T.esc = 1;
+            else if (c == '\r' || c == '\n') {
+                char riga[1024];
+                snprintf(riga, sizeof riga, "%s", T.riga);
+                T.riga[0] = 0;
+                T.len = 0;
+                if (riga[0]) scrivi(1, riga);
+                comando(m, riga);
+            } else if (c == 0x7f || c == 0x08) {
+                while (T.len > 0 && ((unsigned char)T.riga[T.len - 1] & 0xC0) == 0x80) T.len--;
+                if (T.len > 0) T.len--;
+                T.riga[T.len] = 0;
+            } else if (c == 0x04) {
+                fermati = 1;
+            } else if (c == 0x15) {
+                T.len = 0;
+                T.riga[0] = 0;
+            } else if (c >= 0x20 && T.len + 1 < sizeof T.riga) {
+                T.riga[T.len++] = (char)c;
+                T.riga[T.len] = 0;
+            }
+        }
+        tui_prompt();
+    }
+}
+
+typedef struct { long giro; char testo[256]; } Battuta;
 
 static Battuta *leggi_copione(const char *percorso, int *quante)
 {
@@ -349,7 +651,7 @@ static Battuta *leggi_copione(const char *percorso, int *quante)
     if (!f) muori("non riesco ad aprire il copione '%s'", percorso);
     Battuta *v = NULL;
     int n = 0, cap = 0;
-    char riga[256];
+    char riga[512];
     while (fgets(riga, sizeof riga, f)) {
         char *p = riga;
         while (isspace((unsigned char)*p)) p++;
@@ -382,28 +684,43 @@ static void aiuto(void)
          "  --stato FILE       dove dorme la memoria (predefinito stato/adam0.stato)\n"
          "  --rinasci          ignora la memoria salvata e riparte dalla nascita\n"
          "  --hz X             velocità del clock in giri al secondo (predefinito 20)\n"
-         "  --stampa X         righe di uscita continua al secondo (predefinito 2, 0 = mai)\n"
-         "  --porta FIFO       accetta comandi anche da una FIFO (la crea se manca)\n"
-         "  --uscite FILE      riscrive le uscite continue in un file a ogni riga stampata\n"
-         "  --copione FILE     comandi da eseguire a giri stabiliti: \"<giro> <comando>\"\n"
+         "  --semplice         niente interfaccia: righe di testo (automatico se non è un terminale)\n"
+         "  --stampa X         in modalità semplice, righe di stato al secondo (predefinito 0)\n"
+         "  --porta FIFO       accetta messaggi e comandi anche da una FIFO (la crea se manca)\n"
+         "  --uscite FILE      riscrive le uscite continue in un file, due volte al secondo\n"
+         "  --copione FILE     righe da eseguire a giri stabiliti: \"<giro> <messaggio o /comando>\"\n"
          "  --dt-simulato X    non usa l'orologio: ogni giro dura X secondi, senza attese\n"
          "  --giri N           si addormenta dopo N giri\n"
-         "  --traccia          stampa lo stato completo a ogni giro (righe 'T')\n"
+         "  --traccia          a ogni giro stampa i neuroni del nucleo prima (S) e dopo (T) il passo\n"
          "\n"
-         "comandi (tastiera, FIFO o copione):\n"
-         "  evento [x]   un evento d'intensità x in (0,1]: entra se l'ATTENZIONE è aperta\n"
-         "  senso x      il valore che il mondo riscrive a ogni giro in SENSO\n"
-         "  stato        stampa tutto lo strato di taglio\n"
-         "  dormi        salva la memoria ed esce (anche Ctrl-C)");
+         "scrivi una frase per parlargli; le righe che iniziano con / sono comandi:\n"
+         "  /evento [x]  un evento d'intensità x in (0,1]: entra se l'ATTENZIONE è aperta\n"
+         "  /senso x     il valore che il mondo riscrive a ogni giro in SENSO\n"
+         "  /stato       stampa i neuroni del nucleo\n"
+         "  /racconto    accende o spegne il racconto delle regole\n"
+         "  /dormi       salva la memoria ed esce (anche Ctrl-C o Ctrl-D)");
 }
+
+/* I neuroni "del nucleo" sono quelli con un nome senza '_': il resto sono registri. */
+static int del_nucleo(const Rete *r, int i) { return strchr(r->nome[i], '_') == NULL; }
+
+static void stampa_traccia(const Rete *r, char tipo, long giro, const double *s)
+{
+    printf("%c %ld %.6f", tipo, giro, t_sim);
+    for (int i = 0; i < r->n; i++)
+        if (del_nucleo(r, i)) printf(" %.17g", s[i]);
+    putchar('\n');
+}
+
+static double val(const double *s, int i) { return i >= 0 ? s[i] : 0; }
 
 int main(int argc, char **argv)
 {
     const char *f_pesi = "pesi/adam0.pesi", *f_stato = "stato/adam0.stato", *f_porta = NULL;
     const char *f_uscite = NULL, *f_copione = NULL;
-    double hz = 20, stampa = 2, dt_sim = 0;
+    double hz = 20, stampa = 0, dt_sim = 0;
     long giri_max = -1;
-    int rinasci = 0;
+    int rinasci = 0, semplice = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -412,6 +729,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--stato")) f_stato = VAL();
         else if (!strcmp(a, "--rinasci")) rinasci = 1;
         else if (!strcmp(a, "--hz")) hz = atof(VAL());
+        else if (!strcmp(a, "--semplice")) semplice = 1;
         else if (!strcmp(a, "--stampa")) stampa = atof(VAL());
         else if (!strcmp(a, "--porta")) f_porta = VAL();
         else if (!strcmp(a, "--uscite")) f_uscite = VAL();
@@ -427,38 +745,53 @@ int main(int argc, char **argv)
 
     Rete r;
     carica_pesi(f_pesi, &r);
-    const int iDT = trova(&r, "DT", R_CONT), iSENSO = trova(&r, "SENSO", R_CONT);
-    const int iF = trova(&r, "F", R_DEM), iEV = trova(&r, "EVENTO", R_DEM);
-    const int iATT = trova(&r, "ATTENZIONE", R_OUT);
+    const int iDT = trova(&r, "DT", R_CONT, 1), iSENSO = trova(&r, "SENSO", R_CONT, 1);
+    const int iF = trova(&r, "F", R_DEM, 1), iEV = trova(&r, "EVENTO", R_DEM, 1);
+    const int iATT = trova(&r, "ATTENZIONE", R_OUT, 1);
+    prepara_testo(&r);
+    const int iINT = cerca(&r, "INTENZIONE"), iABI = cerca(&r, "ABITUAZIONE"), iQUI = cerca(&r, "QUIETE");
+    const int iUMO = cerca(&r, "UMORE"), iBAT = cerca(&r, "BATTITO");
 
     double *s = alloca_zero(r.n, sizeof *s), *s2 = alloca_zero(r.n, sizeof *s2);
     double *h = alloca_zero(r.h, sizeof *h), *hprec = alloca_zero(r.h, sizeof *hprec);
+
+    int usa_tui = !semplice && !traccia && dt_sim <= 0 && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+    if (usa_tui) tui_avvia();
 
     /* Configurazione d'anello: le percentuali della teoria. */
     int conta[N_RUOLI] = {0};
     for (int i = 0; i < r.n; i++) conta[r.ruolo[i]]++;
     double n = r.n;
-    printf("%sAdam0 · rete chiusa %d-%d-%d · ingressi continui %.0f%% · a richiesta %.0f%% · "
-           "memoria tra i giri %.0f%% · tra gli eventi %.0f%% · uscite continue %.0f%%\n",
-           traccia ? "# " : "", r.n, r.h, r.n, 100 * conta[R_CONT] / n, 100 * conta[R_DEM] / n,
-           100 * (1 - conta[R_CONT] / n), 100 * (1 - (conta[R_CONT] + conta[R_DEM]) / n), 100 * conta[R_OUT] / n);
+    racconta(3, "Adam0 · rete chiusa %d-%d-%d · ingressi continui %.1f%% · a richiesta %.1f%% · "
+                "memoria tra i giri %.1f%% · tra gli eventi %.1f%% · uscite continue %.1f%%",
+             r.n, r.h, r.n, 100 * conta[R_CONT] / n, 100 * conta[R_DEM] / n, 100 * (1 - conta[R_CONT] / n),
+             100 * (1 - (conta[R_CONT] + conta[R_DEM]) / n), 100 * conta[R_OUT] / n);
+    if (traccia) {
+        printf("# nomi");
+        for (int i = 0; i < r.n; i++)
+            if (del_nucleo(&r, i)) printf(" %s", r.nome[i]);
+        putchar('\n');
+    }
 
-    if (!rinasci && carica_stato(f_stato, &r, s)) {
-        racconta("si risveglia: la memoria di prima è in %s", f_stato);
+    int ok = rinasci ? 0 : carica_stato(f_stato, &r, s);
+    if (ok == 1) {
+        racconta(3, "si risveglia: la memoria di prima è in %s", f_stato);
     } else {
         memcpy(s, r.nascita, r.n * sizeof *s);
-        racconta("nasce: stato iniziale dal file dei pesi");
+        racconta(3, ok < 0 ? "la memoria in %s è di un'altra rete: nasce di nuovo" : "nasce: stato iniziale dal file dei pesi",
+                 f_stato);
     }
 
     Mondo m = {0};
-    Porta tastiera = {STDIN_FILENO, "", 0, 1}, porta = {-1, "", 0, 0};
+    m.racconto = 1;
+    Porta tastiera = {STDIN_FILENO, "", 0, !usa_tui}, porta = {-1, "", 0, 0};
     fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
     if (f_porta) {
         if (mkfifo(f_porta, 0600) && errno != EEXIST) muori("mkfifo %s: %s", f_porta, strerror(errno));
         porta.fd = open(f_porta, O_RDWR | O_NONBLOCK); /* RDWR: la FIFO non va mai in EOF */
         if (porta.fd < 0) muori("non riesco ad aprire la porta %s: %s", f_porta, strerror(errno));
         porta.vivo = 1;
-        racconta("porta aperta: echo \"evento 0.7\" > %s", f_porta);
+        racconta(3, "porta aperta: echo \"ciao\" > %s", f_porta);
     }
     int nb = 0;
     Battuta *copione = f_copione ? leggi_copione(f_copione, &nb) : NULL;
@@ -469,11 +802,16 @@ int main(int argc, char **argv)
     sigaction(SIGTERM, &sa, NULL);
 
     const double periodo = 1.0 / hz;
-    double t_prec = adesso(), scadenza = t_prec + periodo, t_stampa = 0, t_ult = 0;
-    long g_ult = 0;
-    long giro = 0;
-    if (!traccia && stampa > 0 && dt_sim <= 0)
-        racconta("vive a %.0f giri/s. Comandi: evento [0..1] · senso <0..1> · stato · dormi", hz);
+    double t_prec = adesso(), scadenza = t_prec + periodo, t_stampa = 0, t_ult = 0, dt_medio = periodo;
+    double t_uscite = 0;
+    long giro = 0, g_ult = 0;
+    char frase[1024] = "";
+    size_t lfrase = 0;
+    int parlava = 0;
+    if (usa_tui) {
+        racconta(3, "vive a %.0f giri/s. Scrivi una frase e premi invio; /aiuto per i comandi, Ctrl-C per farlo dormire.", hz);
+        tui_prompt();
+    }
 
     while (!fermati && (giri_max < 0 || giro < giri_max)) {
         /* 1. tempo reale */
@@ -489,8 +827,16 @@ int main(int argc, char **argv)
         if (dt > r.max_dt) dt = r.max_dt;
         giro++;
         t_sim += dt;
+        dt_medio += 0.05 * (dt - dt_medio);
 
-        /* 2. comandi */
+        /* 2. quello che arriva dal mondo */
+        if (ridimensiona) {
+            ridimensiona = 0;
+            tui_misura();
+            tui_regione();
+            tui_vivo();
+        }
+        if (usa_tui) leggi_tasti(&m);
         leggi_porta(&tastiera, &m);
         leggi_porta(&porta, &m);
         for (int b = 0; b < nb; b++)
@@ -501,17 +847,29 @@ int main(int argc, char **argv)
         s[iSENSO] = m.senso;
 
         /* 4. ingressi a richiesta, attraverso la maschera dell'attenzione */
+        int aperta = s[iATT] >= 0.5;
         if (m.attesa) {
-            if (s[iATT] >= 0.5) {
+            if (aperta) {
                 s[iF] = 1.0;
                 s[iEV] = m.evento;
                 m.attesa = 0;
-                racconta("porta: entra l'evento %.2f", m.evento);
+                if (m.racconto) racconta(0, "porta: entra l'evento %.2f", m.evento);
             } else if (!m.avvisato) {
                 m.avvisato = 1;
-                racconta("porta: l'evento %.2f aspetta, l'attenzione è chiusa", m.evento);
+                racconta(0, "porta: l'evento %.2f aspetta, l'attenzione è chiusa", m.evento);
             }
         }
+        if (in_coda(&m)) {
+            if (aperta) {
+                s[X.iFT] = 1.0;
+                s[m.coda[m.testa]] = 1.0;
+                m.testa = (m.testa + 1) % CODA;
+            } else if (!m.avvisato_testo) {
+                m.avvisato_testo = 1;
+                racconta(0, "il messaggio aspetta: l'attenzione è chiusa");
+            }
+        }
+        if (traccia) stampa_traccia(&r, 'S', giro, s);
 
         /* 5. un giro dell'anello */
         memcpy(hprec, h, r.h * sizeof *h);
@@ -519,44 +877,71 @@ int main(int argc, char **argv)
         memcpy(s, s2, r.n * sizeof *s);
 
         /* 6. racconto delle regole */
-        for (int j = 0; j < r.h; j++) {
+        for (int j = 0; j < r.h && m.racconto; j++) {
             if (!r.narra[j]) continue;
             char lab[48];
             snprintf(lab, sizeof lab, "%s", r.hnome[j]);
             for (char *c = lab; *c; c++) if (*c == '_') *c = ' ';
-            if (h[j] > 0 && hprec[j] <= 0) racconta("▸ %s", lab);
-            else if (r.narra[j] == 2 && h[j] <= 0 && hprec[j] > 0) racconta("◂ fine: %s", lab);
+            if (h[j] > 0 && hprec[j] <= 0) racconta(0, "%s", lab);
+            else if (r.narra[j] == 2 && h[j] <= 0 && hprec[j] > 0) racconta(0, "fine: %s", lab);
         }
 
-        /* 7. uscite continue */
-        if (traccia) {
-            printf("T %ld %.6f", giro, t_sim);
-            for (int i = 0; i < r.n; i++) printf(" %.17g", s[i]);
-            putchar('\n');
+        /* 7. la voce: uscite continue lette come testo */
+        if (X.iPARLA >= 0 && s[X.iPARLA] > 0.5 && X.nvoce) {
+            int best = 0;
+            for (int k = 1; k < X.nvoce; k++)
+                if (s[X.voce_i[k]] > s[X.voce_i[best]]) best = k;
+            if (lfrase + 1 < sizeof frase) {
+                frase[lfrase++] = X.voce_c[best];
+                frase[lfrase] = 0;
+            }
+            if (T.on) {
+                snprintf(T.vivo, sizeof T.vivo, "%s", frase);
+                tui_vivo();
+                tui_prompt();
+            }
         }
-        int stampa_ora = m.stampa_stato || (!traccia && stampa > 0 && t_sim >= t_stampa);
+        int parla = X.iPARLANDO >= 0 && s[X.iPARLANDO] > 0.5;
+        if (parlava && !parla && lfrase) {
+            T.vivo[0] = 0;
+            scrivi(2, frase);
+            lfrase = 0;
+            frase[0] = 0;
+        }
+        parlava = parla;
+
+        /* 8. uscite continue: traccia, barra di stato, righe, file */
+        if (traccia) stampa_traccia(&r, 'T', giro, s);
+        if (T.on) {
+            char a[64], b[64], c[64], l1[1024], l2[1024];
+            barretta(a, sizeof a, val(s, iINT), 8);
+            barretta(b, sizeof b, val(s, iABI), 6);
+            barretta(c, sizeof c, val(s, iUMO), 6);
+            snprintf(l1, sizeof l1, " ADAM0 %s │ %5.1f giri/s │ porta %s │ intenzione %s %.2f │ abituazione %s │ quiete %4.1f s │ umore %s ",
+                     val(s, iBAT) > 0.3 ? "♥" : "♡", dt_medio > 0 ? 1 / dt_medio : 0, s[iATT] >= 0.5 ? "aperta" : "CHIUSA",
+                     a, val(s, iINT), b, val(s, iQUI), c);
+            snprintf(l2, sizeof l2, " t %.1f s │ in coda %d lettere%s │ voce: %s │ senso %.2f │ /aiuto  /evento x  /senso x  /racconto  /dormi",
+                     t_sim, in_coda(&m), m.attesa ? " · evento in attesa" : "", parla ? "parla" : "tace", m.senso);
+            tui_barra(T.H - 2, l1);
+            tui_barra(T.H - 1, l2);
+            tui_prompt();
+        }
+        int stampa_ora = m.stampa_stato || (!T.on && !traccia && stampa > 0 && t_sim >= t_stampa);
         if (stampa_ora) {
-            if (t_sim - t_ult >= 0.2) printf("[%8.2f s] %5.1f giri/s │", t_sim, (giro - g_ult) / (t_sim - t_ult));
-            else printf("[%8.2f s]     — giri/s │", t_sim);
+            char riga[4096];
+            size_t k = 0;
+            if (t_sim - t_ult >= 0.2) k += snprintf(riga, sizeof riga, "%5.1f giri/s │", (giro - g_ult) / (t_sim - t_ult));
+            else k += snprintf(riga, sizeof riga, "    — giri/s │");
             int ultimo = -1;
-            for (int i = 0; i < r.n; i++) {
-                int k = r.ruolo[i];
-                if (!(m.stampa_stato || k == R_LAT || k == R_VIS || k == R_OUT)) continue;
-                if (ultimo >= 0 && k != ultimo) printf(" │");
-                printf(" %s %.2f", r.nome[i], s[i]);
-                ultimo = k;
+            for (int i = 0; i < r.n && k < sizeof riga - 64; i++) {
+                int ru = r.ruolo[i];
+                if (!del_nucleo(&r, i)) continue;
+                if (!m.stampa_stato && ru != R_LAT && ru != R_VIS && ru != R_OUT) continue;
+                if (ultimo >= 0 && ru != ultimo) k += snprintf(riga + k, sizeof riga - k, " │");
+                k += snprintf(riga + k, sizeof riga - k, " %s %.2f", r.nome[i], s[i]);
+                ultimo = ru;
             }
-            putchar('\n');
-            fflush(stdout);
-            if (f_uscite) {
-                FILE *fu = fopen(f_uscite, "w");
-                if (fu) {
-                    fprintf(fu, "t %.3f\n", t_sim);
-                    for (int i = 0; i < r.n; i++)
-                        if (r.ruolo[i] == R_OUT) fprintf(fu, "%s %.6f\n", r.nome[i], s[i]);
-                    fclose(fu);
-                }
-            }
+            scrivi(3, riga);
             if (!m.stampa_stato) {
                 g_ult = giro;
                 t_ult = t_sim;
@@ -564,8 +949,19 @@ int main(int argc, char **argv)
             }
             m.stampa_stato = 0;
         }
+        if (f_uscite && t_sim >= t_uscite) {
+            FILE *fu = fopen(f_uscite, "w");
+            if (fu) {
+                fprintf(fu, "t %.3f\n", t_sim);
+                for (int i = 0; i < r.n; i++)
+                    if (r.ruolo[i] == R_OUT && del_nucleo(&r, i)) fprintf(fu, "%s %.6f\n", r.nome[i], s[i]);
+                fprintf(fu, "frase %s\n", frase);
+                fclose(fu);
+            }
+            t_uscite = t_sim + 0.5;
+        }
 
-        /* 8. aspetta il prossimo colpo di clock */
+        /* 9. aspetta il prossimo colpo di clock */
         if (dt_sim <= 0) {
             double ora = adesso();
             if (scadenza > ora) {
@@ -582,6 +978,7 @@ int main(int argc, char **argv)
     }
 
     /* sonno */
+    if (lfrase) scrivi(2, frase);
     char cartella[4096];
     snprintf(cartella, sizeof cartella, "%s", f_stato);
     char *barra = strrchr(cartella, '/');
@@ -590,6 +987,7 @@ int main(int argc, char **argv)
         mkdir(cartella, 0755);
     }
     salva_stato(f_stato, &r, s);
-    racconta("si addormenta dopo %ld giri: memoria salvata in %s", giro, f_stato);
+    racconta(3, "si addormenta dopo %ld giri: memoria salvata in %s", giro, f_stato);
+    tui_chiudi();
     return 0;
 }

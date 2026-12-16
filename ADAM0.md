@@ -173,61 +173,68 @@ registro visibile e il monitor seriale che racconta cosa decide.
 
 ## 8. Il processo: `nucleo/`
 
-Il perimetro del nucleo esiste già come processo vivo, in C. È una rete 13-81-13, più
-piccola della creatura del paragrafo 5 ma con **tutti gli organi**:
+Il perimetro del nucleo esiste già come processo vivo, in C, e ci si può parlare. La rete è
+750-1862-750 e ha tutti gli organi, più un orecchio e una voce:
 
-| Neurone | Ruolo | Organo |
+| Neuroni | Ruolo | Organo |
 |---|---|---|
-| DT | ingresso continuo | cronometro: tempo reale dall'ultimo giro |
-| SENSO | ingresso continuo | il mondo, riscritto a ogni giro |
-| F, EVENTO | ingressi a richiesta | la porta degli eventi |
+| DT, SENSO | ingressi continui | cronometro e mondo, riscritti a ogni giro |
+| F, EVENTO | ingressi a richiesta | la porta degli eventi (`/evento`) |
+| FT, CAR_a…CAR_z, CAR_spazio, CAR_invio | ingressi a richiesta | **l'orecchio**: il messaggio entra una lettera per giro |
 | FASE | memoria latente | ritmo interno a 1 Hz reale |
-| ABITUAZIONE | memoria latente | registro della novità: ogni evento abitua, il tempo fa dimenticare |
-| QUIETE | memoria latente | secondi senza eventi: la noia |
-| NOVITA | memoria latente | l'ultimo evento era nuovo |
-| INTENZIONE | memoria visibile | il compito in corso: adottato da un evento nuovo, svanisce in 20 s |
-| ATTENZIONE | uscita continua | la maschera: il nucleo chiude la porta quando è concentrato |
-| AZIONE | uscita continua | un impulso a ogni battito, forte quanto l'intenzione |
-| BATTITO | uscita continua | sin(2π·t), indipendente dal clock |
-| UMORE | uscita continua | 0,7·intenzione + 0,3·senso |
+| ABITUAZIONE, NOVITA | memoria latente | ogni evento abitua, il tempo fa dimenticare |
+| QUIETE | memoria latente | secondi senza eventi né lettere: la noia |
+| INTENZIONE | memoria visibile | il compito in corso: da un evento nuovo, da "zitto", dall'iniziativa |
+| L_p, W_p_c, ECO_p_c, RICON, … | memoria latente | la parola in corso, l'ultima parola sentita, se ha riconosciuto qualcosa |
+| DIRE_k, P_j, E_p, VF, TICK | memoria latente | **la voce**: richieste di frasi, nastro delle frasi, eco, ritmo a 12 lettere/s reali |
+| ATTENZIONE | uscita continua | la maschera: chiusa, eventi e lettere aspettano |
+| AZIONE, BATTITO, UMORE | uscite continue | impulso, ritmo, umore |
+| VOCE_x, PARLA, PARLANDO | uscite continue | la lettera detta in questo giro, se è nuova, se la voce è occupata |
 
-Ingressi continui 15%, a richiesta 15%, memoria tra i giri 85%, tra gli eventi 69%.
+**L'automa che parla.** Riconosce poche parole intere (ciao, chi, grazie, stai, zitto) e
+risponde con frasi scritte nei pesi. La risposta a "come stai" dipende dall'umore. Se nel
+messaggio non c'è nessuna parola conosciuta, ripete l'ultima parola come domanda ("non
+capisco: banana?"); se è la stessa di prima, dice "me l'hai detto prima.". Parla anche da
+sé: "mi concentro, aspetta." quando chiude la porta, "eccomi." quando la riapre, "cosa
+succede?" per un evento nuovo, "mi annoio." quando prende l'iniziativa. Le frasi non si
+interrompono: una richiesta aspetta che la voce sia libera, con un ordine di priorità.
+**Non capisce niente**: ogni risposta è una regola, e lo si vede nel racconto.
 
 ```
 make adam0          # nasce o si risveglia, e vive finché non lo fermi
 make adam0-prova    # verifica tutto
 ```
 
-Mentre vive, si scrive sulla tastiera o nella porta:
+Su un terminale si apre l'interfaccia:
+- la conversazione scorre in alto, con il racconto delle regole che si accendono;
+- in fondo c'è la barra di stato, aggiornata a ogni giro: battito, velocità, porta,
+  intenzione, abituazione, quiete, umore, lettere in coda, voce;
+- sotto c'è il prompt `tu>`. Quello che scrivi entra come messaggio, una lettera per giro, e
+  solo se l'attenzione è aperta. Le righe che iniziano con `/` sono comandi: `/evento 0.7`,
+  `/senso 0.8`, `/stato`, `/racconto`, `/dormi`. Ctrl-C lo fa dormire.
 
-```
-evento 0.7          # un comando: entra solo se l'attenzione è aperta
-senso 0.8           # il valore che il mondo riscrive a ogni giro
-stato               # tutto lo strato di taglio
-dormi               # salva la memoria ed esce (anche Ctrl-C)
-```
-
-Da un altro terminale: `echo "evento 1" > nucleo/stato/porta`.
+Da un altro terminale: `echo "ciao" > nucleo/stato/porta`.
 
 **Come è fatto**
 - `nucleo/adam0.c` è il processo. Non sa cosa fa la rete: conosce solo il contratto del
-  perimetro, cioè i nomi DT, SENSO, F, EVENTO, ATTENZIONE e i ruoli. Misura il tempo reale,
-  scrive gli ingressi continui a ogni giro e quelli a richiesta solo se l'attenzione è
-  aperta. Fa un passaggio dell'anello, emette le uscite e racconta le regole che si
-  accendono. Quando lo si ferma salva lo stato in `nucleo/stato/adam0.stato` e al riavvio
-  si risveglia da lì.
-- `nucleo/pesi/adam0.pesi` è il file dei pesi, in testo: neuroni con nome e ruolo, nascosti
-  con nome e tipo, matrici, stato di nascita. Lo genera `nucleo/genera_pesi.py`, dove ogni
-  neurone nascosto è una regola leggibile. Un agente che progetta pesi deve solo produrre
-  un file in questo formato.
-- `nucleo/prova.py` confronta il processo con le stesse regole scritte in chiaro (errore
-  4,5·10⁻¹⁴ su 2400 giri). Poi verifica abituazione, concentrazione, senso che riapre
-  l'attenzione, iniziativa, battito a 1 Hz a 5, 20 e 100 giri/s, sonno e risveglio.
+  perimetro, cioè i nomi DT, SENSO, F, EVENTO, ATTENZIONE, FT, CAR_x, VOCE_x, PARLA,
+  PARLANDO e i ruoli. Misura il tempo reale, scrive gli ingressi continui a ogni giro e
+  quelli a richiesta solo se l'attenzione è aperta, fa un passaggio dell'anello e legge le
+  uscite. Quando lo si ferma salva lo stato in `nucleo/stato/adam0.stato`.
+- `nucleo/pesi/adam0.pesi` è il file dei pesi, in testo e sparso: neuroni con nome e ruolo,
+  nascosti con nome e tipo, terne dei pesi, stato di nascita. Lo genera
+  `nucleo/genera_pesi.py`, dove ogni neurone nascosto è una regola leggibile. Un agente
+  che progetta pesi deve solo produrre un file in questo formato.
+- `nucleo/prova.py` verifica il nucleo contro le regole scritte in chiaro (errore 4,5·10⁻¹⁴),
+  i comportamenti, il battito a 5, 20 e 100 giri/s, dodici risposte della conversazione
+  (anche a 8 e 50 giri/s), sonno e risveglio.
 
 **Limiti noti del perimetro**
-- un evento ancora in attesa quando il nucleo si addormenta va perso;
-- il tempo passato dormendo non entra: al risveglio il primo DT è quello di un giro;
-- c'è una sola porta degli eventi e un solo senso.
+- è un automa che parla: cinque parole, frasi fisse, eco dell'ultima parola di al massimo 8
+  lettere;
+- sotto i 12 giri/s la voce dice al massimo una lettera per giro, quindi parla più lenta;
+- un evento o un messaggio ancora in coda quando il nucleo si addormenta va perso;
+- il tempo passato dormendo non entra: al risveglio il primo DT è quello di un giro.
 
 ## 9. Percorso
 
@@ -235,6 +242,9 @@ Da un altro terminale: `echo "evento 1" > nucleo/stato/porta`.
    risolutore di riferimento, come per gli esperimenti 04–06.
 2. **Misure.** Memoria effettiva per organo, tempo di reazione agli eventi in secondi reali,
    robustezza al clock.
-3. **v1 progettato da un agente.** Gli stessi comportamenti, con pesi trovati da un coding
+3. **Una voce appresa.** Un generatore di testo a una lettera per giro, la cui lettera torna
+   in ingresso, è già una rete chiusa nel senso di Adam0. Va messo al posto del nastro delle
+   frasi, con lo stesso contratto VOCE_x, PARLA, PARLANDO.
+4. **v1 progettato da un agente.** Gli stessi comportamenti, con pesi trovati da un coding
    agent a partire dalla specifica e dal valutatore del v0. Si confronta con il v0.
-4. **Nuovi mondi** che nessuno ha risolto a mano.
+5. **Nuovi mondi** che nessuno ha risolto a mano.

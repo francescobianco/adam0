@@ -189,18 +189,21 @@ riscritti a ogni giro, da quelli **a richiesta**, scritti solo quando arriva un 
 
 `make adam0` · `make adam0-prova` · progetto: [ADAM0.md](ADAM0.md)
 
-In `nucleo/` c'è Adam0 come processo vivo, in C. Il programma carica una rete chiusa da un
-file di pesi in testo e la fa girare per sempre sul clock reale:
+In `nucleo/` c'è Adam0 come processo vivo, in C, e ci si può parlare. Il programma carica
+una rete chiusa da un file di pesi in testo e la fa girare per sempre sul clock reale:
 
 - a ogni giro scrive gli **ingressi continui**: il tempo trascorso e un senso del mondo;
-- scrive gli **ingressi a richiesta**, cioè i comandi da tastiera o da una FIFO, solo se
-  l'**attenzione**, un'uscita della rete stessa, tiene aperta la porta;
-- emette le **uscite continue**: azione, battito, umore.
+- scrive gli **ingressi a richiesta** solo se l'**attenzione**, un'uscita della rete stessa,
+  tiene aperta la porta. Sono gli eventi e i messaggi che scrivi, una lettera per giro;
+- legge le **uscite continue**: azione, battito, umore e una **voce**, una lettera alla
+  volta a 12 lettere al secondo reali.
 
-Quando lo si ferma si addormenta salvando la memoria, e al riavvio si risveglia da lì. La
-rete attuale, 13-81-13, ha tutti gli organi del nucleo: ritmo nel tempo reale, abituazione,
-noia e iniziativa, intenzione, attenzione come maschera. Ogni regola è verificata contro un
-riferimento in chiaro.
+Sul terminale apre un'interfaccia: la conversazione in alto, la barra di stato in fondo, il
+prompt sotto. La rete, 750-1862-750, è un **automa che parla**. Riconosce poche parole e
+risponde con frasi scritte nei pesi. Se non capisce ripete l'ultima parola come domanda, e
+parla anche da sé quando si concentra, si riapre o si annoia. Quando lo si ferma si
+addormenta salvando la memoria, e al riavvio si risveglia da lì. Ogni regola e ogni
+risposta sono verificate dalla prova.
 
 ## Da fare
 
@@ -213,3 +216,10 @@ riferimento in chiaro.
   addestrate sono vicine a reti chiuse con pochi blocchi ripetuti".
 - **Nucleo cognitivo v0**: la creatura nel labirinto descritta in [ADAM0.md](ADAM0.md),
   costruita sul perimetro di `nucleo/`.
+- **Micro-tagli, tagli multipli e sonde.** L'anello come struttura fissa e viva, toccata in
+  più punti: micro-tagli in lettura (sonde, non disturbano) e in scrittura (sovrascrivono
+  dentro l'anello). Da scrivere nella teoria: clock a giro intero e clock a strato,
+  equivalenza col taglio unico, proposizione della strozzatura della memoria (la memoria è
+  limitata dalla sezione più stretta non scritta). Esperimento 08 su una rete 5-10-10-10-5
+  chiusa. Apre lo studio del **sondaggio delle reti chiuse che evolvono**: cosa si trova
+  nello spazio latente leggendo dove nessuno guarda.

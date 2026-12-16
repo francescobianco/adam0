@@ -1,44 +1,65 @@
 """Genera i pesi del nucleo cognitivo Adam0 (nucleo/pesi/adam0.pesi).
 
-Il nucleo è UNA rete chiusa ad anello: strato di taglio di 13 neuroni, uno strato nascosto
-di 81 neuroni (ReLU o soglia), di nuovo 13 neuroni. I pesi non sono addestrati: ogni neurone
-nascosto è una regola leggibile, scritta qui per ragionamento.
+Il nucleo è UNA rete chiusa ad anello: uno strato di taglio, uno strato nascosto (ReLU o
+soglia), di nuovo lo strato di taglio. I pesi non sono addestrati: ogni neurone nascosto è
+una regola leggibile, scritta qui per ragionamento.
 
-Gli organi descritti in ADAM0.md, tutti presenti anche se piccoli:
+ORGANI DEL NUCLEO (come nella versione precedente)
 
   ingressi continui    DT (tempo reale dall'ultimo giro), SENSO (valore del mondo)
-  ingressi a richiesta F (è arrivato un evento), EVENTO (intensità del comando)
-  memoria latente      FASE (ritmo interno, 1 Hz reale), ABITUAZIONE, QUIETE (secondi senza
-                       eventi), NOVITA (l'ultimo evento era nuovo)
-  memoria visibile     INTENZIONE (il compito in corso)
-  uscite continue      ATTENZIONE (maschera: 1 = la porta degli eventi è aperta),
-                       AZIONE (impulso a ogni battito, forte quanto l'intenzione),
-                       BATTITO (sin 2π·FASE: il ritmo, indipendente dal clock), UMORE
+  ingressi a richiesta F, EVENTO (eventi puntuali, /evento)
+  memoria latente      FASE (ritmo a 1 Hz reale), ABITUAZIONE, QUIETE, NOVITA
+  memoria visibile     INTENZIONE
+  uscite continue      ATTENZIONE (la maschera della porta), AZIONE, BATTITO, UMORE
 
-Regole (s = stato dopo la scrittura del mondo, s' = stato al giro dopo):
+  FASE'        = (FASE + DT) mod 1
+  ABITUAZIONE' = clip(A + 0.4·F − 0.05·DT, 0, 1)
+  NOVITA'      = [F − 2·A > 0]
+  INTENZIONE'  = 1 se ZITTO; EVENTO se NOVITA; altrimenti max(I − 0.05·DT, 0); + 0.5·INIZIATIVA
+  INIZIATIVA   = [QUIETE − 15 − 100·I > 0], solo se nessun evento, nessuna lettera, nessun ZITTO
+  QUIETE'      = 0 se arriva un evento o una lettera, altrimenti min(QUIETE + DT, 60); − 15 se INIZIATIVA
+  ATTENZIONE'  = 1 − [I − 0.8 − 2·SENSO > 0]
+  AZIONE'      = relu(I − 10·FASE)     BATTITO' = sin(2π·FASE)     UMORE' = 0.7·I + 0.3·SENSO
 
-  FASE'        = (FASE + F_HZ·DT) mod 1                       ritmo nel tempo reale (exp07)
-  ABITUAZIONE' = clip(A + 0.4·F − 0.05·DT, 0, 1)              ogni evento abitua, il tempo fa
-                                                              dimenticare (exp06)
-  NOVITA'      = [F − 2·A > 0]                                evento nuovo se A < 0,5
-  INTENZIONE'  = EVENTO                   se NOVITA            adotta il comando nuovo
-               = max(I − 0.05·DT, 0)      altrimenti          il compito svanisce in 20 s
-               + 0.5·INIZIATIVA                               si dà un compito da solo
-  INIZIATIVA   = [QUIETE − 15 − 100·I > 0] e nessun evento     noia: più è libero, prima parte
-  QUIETE'      = min(QUIETE + DT, 60) se F = 0, altrimenti 0, − 15 se c'è iniziativa
-  ATTENZIONE'  = 1 − [I − 0.8 − 2·SENSO > 0]                  concentrato: chiude la porta,
-                                                              ma un SENSO forte la riapre
-  AZIONE'      = relu(I − 10·FASE)                            impulso all'inizio di ogni battito
-  BATTITO'     = sin(2π·FASE), interpolato con 64 ReLU
-  UMORE'       = 0.7·I + 0.3·SENSO
+L'ORECCHIO: il testo entra come input a richiesta, una lettera per giro
+
+  FT, CAR_a…CAR_z, CAR_spazio, CAR_invio   scritti dal processo solo se ATTENZIONE è aperta
+  L_0…L_8      quante lettere ha la parola in corso (uno solo acceso)
+  W_p_c        la parola in corso: lettera c in posizione p (al massimo 8 lettere)
+  ECO_p_c      l'ultima parola sentita, copiata alla fine di ogni parola
+  sente_X      riconosce una parola intera (ciao, chi, grazie, stai, zitto) quando finisce
+  RICON        nel messaggio c'era almeno una parola conosciuta
+  PAROLA, DIFF l'ultima parola non era vuota; quante lettere la distinguono dalla precedente
+
+LA VOCE: un nastro di frasi scritto nei pesi, letto a 12 lettere al secondo reali
+
+  DIRE_k       richiesta di dire la frase k; aspetta che la voce sia libera, con priorità
+  P_j          puntatore al carattere j del nastro (uno solo acceso, o nessuno)
+  E_p          puntatore all'eco: la voce ripete l'ultima parola, lettera per lettera
+  VF, TICK     fase della voce: TICK = 1 quando è ora della lettera successiva
+  VOCE_c       uscita: la lettera detta in questo giro    PARLA: c'è una lettera nuova
+  PARLANDO     uscita: la voce è occupata
+
+  Cosa può dire, e quando:
+    ciao                       -> "ciao! sono adam0."
+    chi (sei)                  -> "una rete chiusa che gira per sempre."
+    grazie                     -> "prego."
+    (come) stai                -> secondo l'UMORE: tutto preso / sto bene / tranquillo
+    zitto                      -> INTENZIONE = 1: si concentra e chiude la porta
+    nessuna parola conosciuta  -> "non capisco: <ultima parola>?"
+    ... e la stessa di prima   -> "me l'hai detto prima."
+    l'attenzione si chiude     -> "mi concentro, aspetta."   si riapre -> "eccomi."
+    un /evento nuovo           -> "cosa succede?"            iniziativa -> "mi annoio."
+
+È un automa che parla, non una rete che capisce: ogni risposta è prevista da una regola.
 """
 from pathlib import Path
 
 import numpy as np
 
-F_HZ = 1.0          # battito interno, in Hz reali
-MAX_DT = 2.0        # il processo taglia DT a questo valore
-M = 1000.0          # costante grande per le porte logiche
+F_HZ = 1.0
+MAX_DT = 2.0
+M = 1000.0
 A_SU, A_GIU, SOGLIA_NUOVO = 0.4, 0.05, 0.5
 Q_MAX, Q_NOIA, K_NOIA, I_INIZIATIVA = 60.0, 15.0, 100.0, 0.5
 I_GIU = 0.05
@@ -46,31 +67,106 @@ SOGLIA_CONC, K_SENSO = 0.8, 2.0
 K_AZIONE = 10.0
 NODI_BATTITO = 64
 
-STATO = [
-    ("DT", "ingresso_continuo"),
-    ("SENSO", "ingresso_continuo"),
-    ("F", "ingresso_a_richiesta"),
-    ("EVENTO", "ingresso_a_richiesta"),
-    ("FASE", "memoria_latente"),
-    ("ABITUAZIONE", "memoria_latente"),
-    ("QUIETE", "memoria_latente"),
-    ("NOVITA", "memoria_latente"),
-    ("INTENZIONE", "memoria_visibile"),
-    ("ATTENZIONE", "uscita_continua"),
-    ("AZIONE", "uscita_continua"),
-    ("BATTITO", "uscita_continua"),
-    ("UMORE", "uscita_continua"),
+LETTERE = "abcdefghijklmnopqrstuvwxyz"
+LMAX = 8
+VOCE_HZ = 12.0      # lettere al secondo reali
+SPECIALI = {" ": "spazio", ".": "punto", ",": "virgola", "!": "esclamativo", "?": "domanda",
+            ":": "duepunti", "'": "apostrofo"}
+UMORE_ALTO, UMORE_BASSO = 0.6, 0.2
+
+# Frasi in ordine di priorità: la prima in attesa parla per prima.
+FRASI = [
+    ("conc_on", "mi concentro, aspetta."),
+    ("conc_off", "eccomi."),
+    ("stai_alto", "sono tutto preso, ma ci sono."),
+    ("stai_medio", "sto bene, grazie."),
+    ("stai_basso", "tranquillo, un po' annoiato."),
+    ("ciao", "ciao! sono adam0."),
+    ("chi", "una rete chiusa che gira per sempre."),
+    ("prego", "prego."),
+    ("noncapisco", "non capisco: "),
+    ("giadetto", "me l'hai detto prima."),
+    ("cosa", "cosa succede?"),
+    ("annoio", "mi annoio."),
 ]
+PAROLE = {"ciao": "ciao", "chi": "chi", "grazie": "prego"}   # parola -> frase
+
+NUCLEO = [
+    ("DT", "ingresso_continuo"), ("SENSO", "ingresso_continuo"),
+    ("F", "ingresso_a_richiesta"), ("EVENTO", "ingresso_a_richiesta"),
+    ("FASE", "memoria_latente"), ("ABITUAZIONE", "memoria_latente"),
+    ("QUIETE", "memoria_latente"), ("NOVITA", "memoria_latente"),
+    ("INTENZIONE", "memoria_visibile"),
+    ("ATTENZIONE", "uscita_continua"), ("AZIONE", "uscita_continua"),
+    ("BATTITO", "uscita_continua"), ("UMORE", "uscita_continua"),
+]
+
+
+def voce(c):
+    return "VOCE_" + SPECIALI.get(c, c)
+
+
+def car(c):
+    return "CAR_" + c
+
+
+def nastro():
+    """Il nastro della voce: tutte le frasi una dopo l'altra, più il '?' che chiude l'eco."""
+    celle, inizio = [], {}
+    for k, testo in FRASI + [("eco_fine", "?")]:
+        inizio[k] = len(celle)
+        for i, c in enumerate(testo):
+            celle.append((k, c, i == len(testo) - 1))
+    return celle, inizio
+
+
+def stato():
+    s = list(NUCLEO)
+    s += [("FT", "ingresso_a_richiesta")]
+    s += [(car(c), "ingresso_a_richiesta") for c in LETTERE + "_"]  # '_' segnaposto, sostituito sotto
+    s = [x for x in s if x[0] != "CAR__"] + [("CAR_spazio", "ingresso_a_richiesta"), ("CAR_invio", "ingresso_a_richiesta")]
+    s += [(f"L_{p}", "memoria_latente") for p in range(LMAX + 1)]
+    s += [(f"W_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
+    s += [(f"ECO_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
+    s += [(n, "memoria_latente") for n in ["RICON", "PAROLA", "DIFF", "STAI", "ZITTO", "VF", "TICK"]]
+    s += [(f"DIRE_{k}", "memoria_latente") for k, _ in FRASI]
+    celle, _ = nastro()
+    s += [(f"P_{j}", "memoria_latente") for j in range(len(celle))]
+    s += [(f"E_{p}", "memoria_latente") for p in range(LMAX)]
+    caratteri = sorted(set(LETTERE) | {c for _, t in FRASI for c in t} | {"?"})
+    s += [(voce(c), "uscita_continua") for c in caratteri]
+    s += [("PARLA", "uscita_continua"), ("PARLANDO", "uscita_continua")]
+    return s
+
+
+STATO = stato()
 IDX = {nome: i for i, (nome, _) in enumerate(STATO)}
 N = len(STATO)
+assert len(IDX) == N
 
 
 def costruisci():
-    units = []   # (tipo, nome, narra, {ingresso: peso}, bias, {uscita: peso})
+    units = []
 
     def u(tipo, nome, ingressi, bias, uscite, narra=0):
-        units.append((tipo, nome, narra, ingressi, bias, uscite))
+        units.append((tipo, nome, narra, dict(ingressi), bias, dict(uscite)))
 
+    def somma(*dizionari):
+        out = {}
+        for d in dizionari:
+            for k, v in d.items():
+                out[k] = out.get(k, 0) + v
+        return out
+
+    TERM = {"CAR_spazio": 1, "CAR_invio": 1}
+    LET = {car(c): 1 for c in LETTERE}
+    TUTTI = somma(LET, TERM)
+    celle, inizio = nastro()
+    P = lambda j: f"P_{j}"
+    BUSY = somma({P(j): 1 for j in range(len(celle))}, {f"E_{p}": 1 for p in range(LMAX)})
+    EMETTE = lambda c: {voce(c): 1, "PARLA": 1, "PARLANDO": 1}
+
+    # ---------------------------------------------------------------- il nucleo
     u("relu", "tieni_senso", {"SENSO": 1}, 0, {"SENSO": 1})
     u("relu", "tieni_evento", {"EVENTO": 1}, 0, {"EVENTO": 1})
     u("relu", "fase_avanza", {"FASE": 1, "DT": F_HZ}, 0, {"FASE": 1})
@@ -78,14 +174,15 @@ def costruisci():
     u("step", "fase_giro_2", {"FASE": 1, "DT": F_HZ}, -2, {"FASE": -1})
     u("relu", "abitua", {"ABITUAZIONE": 1, "F": A_SU, "DT": -A_GIU}, 0, {"ABITUAZIONE": 1})
     u("relu", "abitua_tetto", {"ABITUAZIONE": 1, "F": A_SU, "DT": -A_GIU}, -1, {"ABITUAZIONE": -1})
-    u("relu", "quiete_cresce", {"QUIETE": 1, "DT": 1, "F": -M}, 0, {"QUIETE": 1})
-    u("relu", "quiete_tetto", {"QUIETE": 1, "DT": 1, "F": -M}, -Q_MAX, {"QUIETE": -1})
+    u("relu", "quiete_cresce", {"QUIETE": 1, "DT": 1, "F": -M, "FT": -M}, 0, {"QUIETE": 1})
+    u("relu", "quiete_tetto", {"QUIETE": 1, "DT": 1, "F": -M, "FT": -M}, -Q_MAX, {"QUIETE": -1})
     u("step", "evento_nuovo", {"F": 1, "ABITUAZIONE": -1 / SOGLIA_NUOVO}, 0, {"NOVITA": 1}, narra=1)
     u("step", "evento_abituato", {"F": 1, "ABITUAZIONE": 1 / SOGLIA_NUOVO}, -2, {}, narra=1)
-    u("relu", "adotta_intenzione", {"EVENTO": 1, "NOVITA": M}, -M, {"INTENZIONE": 1})
-    u("relu", "intenzione_svanisce", {"INTENZIONE": 1, "DT": -I_GIU, "NOVITA": -M}, 0, {"INTENZIONE": 1})
-    u("step", "iniziativa", {"QUIETE": 1, "INTENZIONE": -K_NOIA, "NOVITA": -M, "F": -M}, -Q_NOIA,
-      {"INTENZIONE": I_INIZIATIVA, "QUIETE": -Q_NOIA}, narra=1)
+    u("relu", "adotta_intenzione", {"EVENTO": 1, "NOVITA": M, "ZITTO": -M}, -M, {"INTENZIONE": 1})
+    u("relu", "intenzione_svanisce", {"INTENZIONE": 1, "DT": -I_GIU, "NOVITA": -M, "ZITTO": -M}, 0, {"INTENZIONE": 1})
+    u("step", "zitto_concentrati", {"ZITTO": 1}, -0.5, {"INTENZIONE": 1})
+    INIZ = {"QUIETE": 1, "INTENZIONE": -K_NOIA, "NOVITA": -M, "F": -M, "FT": -M, "ZITTO": -M}
+    u("step", "iniziativa", INIZ, -Q_NOIA, {"INTENZIONE": I_INIZIATIVA, "QUIETE": -Q_NOIA}, narra=1)
     u("step", "concentrazione", {"INTENZIONE": 1, "SENSO": -K_SENSO}, -SOGLIA_CONC, {"ATTENZIONE": -1}, narra=2)
     u("relu", "azione", {"INTENZIONE": 1, "FASE": -K_AZIONE}, 0, {"AZIONE": 1})
     u("relu", "umore", {"INTENZIONE": 0.7, "SENSO": 0.3}, 0, {"UMORE": 1})
@@ -96,18 +193,112 @@ def costruisci():
         u("relu", f"battito_{k:02d}", {"FASE": 1}, -griglia[k], {"BATTITO": pend[k] - prec})
         prec = pend[k]
 
+    # ---------------------------------------------------------------- l'orecchio
+    for p in range(LMAX):
+        u("step", f"conta_{p}", somma({f"L_{p}": 1}, LET), -1.5, {f"L_{p + 1}": 1})
+    u("step", "parola_piena", somma({f"L_{LMAX}": 1}, LET), -1.5, {f"L_{LMAX}": 1})
+    for p in range(LMAX + 1):
+        u("step", f"conta_tieni_{p}", somma({f"L_{p}": 1}, {k: -1 for k in TUTTI}), -0.5, {f"L_{p}": 1})
+    u("step", "parola_finita", TERM, -0.5, {"L_0": 1})
+    for p in range(LMAX):
+        for c in LETTERE:
+            w, e = f"W_{p}_{c}", f"ECO_{p}_{c}"
+            u("step", f"scrivi_{p}_{c}", {f"L_{p}": 1, car(c): 1}, -1.5, {w: 1})
+            u("step", f"tieni_{p}_{c}", somma({w: 1}, {k: -1 for k in TERM}), -0.5, {w: 1})
+            u("step", f"eco_copia_{p}_{c}", somma({w: 1}, TERM), -1.5, {e: 1})
+            u("step", f"eco_tieni_{p}_{c}", somma({e: 2, "L_0": 1}, {k: -1 for k in TERM}), -1.5, {e: 1})
+            u("step", f"uguale_{p}_{c}", somma({w: 1, e: 1, "L_0": -1}, TERM), -2.5, {"DIFF": -2})
+    W_ALL = {f"W_{p}_{c}": 1 for p in range(LMAX) for c in LETTERE}
+    E_ALL = {f"ECO_{p}_{c}": 1 for p in range(LMAX) for c in LETTERE}
+    GATE_FINE = somma({k: M for k in TERM}, {"L_0": -M})
+    u("relu", "lettere_parola", somma(W_ALL, GATE_FINE), -M, {"DIFF": 1})
+    u("relu", "lettere_eco", somma(E_ALL, GATE_FINE), -M, {"DIFF": 1})
+    u("step", "parola_non_vuota", somma(TERM, {"L_0": -1}), -0.5, {"PAROLA": 1})
+    u("step", "ricorda_riconosciuta", {"RICON": 1, "CAR_invio": -3}, -0.5, {"RICON": 1})
+
+    def parola(w):
+        return somma({f"W_{k}_{c}": 1 for k, c in enumerate(w)}, {f"L_{len(w)}": 1}, TERM), len(w) + 2
+
+    def richiesta(nome, chiave, ingressi, bias, narra=0, extra=None):
+        uscite = {f"DIRE_{chiave}": 1}
+        uscite.update(extra or {})
+        u("step", nome, somma(ingressi, {f"DIRE_{chiave}": -M}), bias, uscite, narra)
+
+    for w, frase in PAROLE.items():
+        ing, n = parola(w)
+        u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1}, narra=1)
+        richiesta(f"risponde_{w}", frase, ing, -n + 0.5)
+    for w, uscita in [("stai", "STAI"), ("zitto", "ZITTO")]:
+        ing, n = parola(w)
+        u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1, uscita: 1}, narra=1)
+    # "stai": la risposta dipende dall'UMORE. Tre soglie a scalino, risposte esclusive per differenza.
+    attesa_stai = {"DIRE_stai_alto": -M, "DIRE_stai_medio": -M, "DIRE_stai_basso": -M}
+    u("step", "stai_sopra_alto", somma({"STAI": M, "UMORE": 1}, attesa_stai), -M - UMORE_ALTO,
+      {"DIRE_stai_alto": 1, "DIRE_stai_medio": -1})
+    u("step", "stai_sopra_basso", somma({"STAI": M, "UMORE": 1}, attesa_stai), -M - UMORE_BASSO,
+      {"DIRE_stai_medio": 1, "DIRE_stai_basso": -1})
+    u("step", "stai_sempre", somma({"STAI": M}, attesa_stai), -M + 0.5, {"DIRE_stai_basso": 1})
+    # fine del messaggio senza parole conosciute
+    fine_ignota = {"CAR_invio": M, "RICON": -M, "PAROLA": M}
+    richiesta("non_capisce", "noncapisco", somma(fine_ignota, {"DIFF": 1}), -2 * M - 0.5, narra=1)
+    richiesta("gia_sentita", "giadetto", somma(fine_ignota, {"DIFF": -1}), -2 * M + 0.5, narra=1)
+    # il corpo che parla
+    richiesta("dice_concentrato", "conc_on", {"INTENZIONE": 1, "SENSO": -K_SENSO, "ATTENZIONE": M}, -SOGLIA_CONC - M)
+    richiesta("dice_eccomi", "conc_off", {"INTENZIONE": -1, "SENSO": K_SENSO, "ATTENZIONE": -M}, SOGLIA_CONC + 1e-9)
+    richiesta("dice_cosa", "cosa", {"F": 1, "ABITUAZIONE": -1 / SOGLIA_NUOVO}, 0)
+    richiesta("dice_noia", "annoio", INIZ, -Q_NOIA)
+
+    # ---------------------------------------------------------------- la voce
+    u("relu", "voce_fase", {"VF": 1, "DT": VOCE_HZ}, 0, {"VF": 1})
+    for k in range(1, int(np.ceil(VOCE_HZ * MAX_DT)) + 1):
+        u("step", f"voce_giro_{k}", {"VF": 1, "DT": VOCE_HZ}, -k, {"VF": -1, **({"TICK": 1} if k == 1 else {})})
+    chiavi = [k for k, _ in FRASI]
+    for i, k in enumerate(chiavi):
+        prima = {f"DIRE_{h}": 1 for h in chiavi[:i]}
+        u("step", f"aspetta_{k}", somma({f"DIRE_{k}": M}, BUSY, prima), -M - 0.5, {f"DIRE_{k}": 1})
+        j0 = inizio[k]
+        u("step", f"inizia_{k}", somma({f"DIRE_{k}": 1}, {h: -2 for h in prima}, {h: -M for h in BUSY}), -0.5,
+          somma({P(j0): 1}, EMETTE(celle[j0][1])))
+    for j, (k, c, ultima) in enumerate(celle):
+        u("step", f"nastro_tieni_{j}", {P(j): 1, "TICK": -1}, -0.5, {P(j): 1, "PARLANDO": 1})
+        if not ultima:
+            u("step", f"nastro_avanti_{j}", {P(j): 1, "TICK": 1}, -1.5, somma({P(j + 1): 1}, EMETTE(celle[j + 1][1])))
+        elif k == "noncapisco":
+            for c2 in LETTERE:   # dopo "non capisco: " parte l'eco
+                u("step", f"eco_parte_{c2}", {P(j): 1, "TICK": 1, f"ECO_0_{c2}": 1}, -2.5,
+                  somma({"E_0": 1}, EMETTE(c2)))
+    jq = inizio["eco_fine"]
+    for p in range(LMAX):
+        u("step", f"eco_tieni_voce_{p}", {f"E_{p}": 1, "TICK": -1}, -0.5, {f"E_{p}": 1, "PARLANDO": 1})
+        dopo = {f"ECO_{p + 1}_{c}": 1 for c in LETTERE} if p + 1 < LMAX else {}
+        for c in (LETTERE if p + 1 < LMAX else ""):
+            u("step", f"eco_avanti_{p}_{c}", {f"E_{p}": 1, "TICK": 1, f"ECO_{p + 1}_{c}": 1}, -2.5,
+              somma({f"E_{p + 1}": 1}, EMETTE(c)))
+        u("step", f"eco_finita_{p}", somma({f"E_{p}": 1, "TICK": 1}, {k: -1 for k in dopo}), -1.5,
+          somma({P(jq): 1}, EMETTE("?")))
+
     H = len(units)
-    W1, b1, W2, b2 = np.zeros((H, N)), np.zeros(H), np.zeros((N, H)), np.zeros(N)
+    W1, b1, W2, b2 = {}, np.zeros(H), {}, np.zeros(N)
     for j, (_, _, _, ing, bias, usc) in enumerate(units):
         for k, w in ing.items():
-            W1[j, IDX[k]] = w
+            if w:
+                W1[(j, IDX[k])] = W1.get((j, IDX[k]), 0) + w
         b1[j] = bias
         for k, w in usc.items():
-            W2[IDX[k], j] += w
+            if w:
+                W2[(IDX[k], j)] = W2.get((IDX[k], j), 0) + w
     b2[IDX["ATTENZIONE"]] = 1.0
     nascita = np.zeros(N)
     nascita[IDX["ATTENZIONE"]] = 1.0
+    nascita[IDX["L_0"]] = 1.0
     return units, W1, b1, W2, b2, nascita
+
+
+def densa(W, righe, colonne):
+    A = np.zeros((righe, colonne))
+    for (i, j), v in W.items():
+        A[i, j] = v
+    return A
 
 
 def scrivi(percorso):
@@ -115,21 +306,23 @@ def scrivi(percorso):
     H = len(units)
     g = lambda v: f"{v:.17g}"
     righe = ["# Adam0 · pesi del nucleo cognitivo. Generato da nucleo/genera_pesi.py: non modificare a mano.",
-             "ADAM0-PESI 1", "", f"STATO {N}"]
+             "ADAM0-PESI 2", "", f"STATO {N}"]
     righe += [f"{i} {nome} {ruolo}" for i, (nome, ruolo) in enumerate(STATO)]
     righe += ["", f"NASCOSTI {H}", "# indice tipo nome narra (1 = racconta quando si accende, 2 = anche quando si spegne)"]
     righe += [f"{j} {t} {nome} {narra}" for j, (t, nome, narra, *_r) in enumerate(units)]
-    righe += ["", "W1"] + [" ".join(g(v) for v in riga) for riga in W1]
-    righe += ["", "B1", " ".join(g(v) for v in b1)]
-    righe += ["", "W2"] + [" ".join(g(v) for v in riga) for riga in W2]
+    righe += ["", f"W1 {len(W1)}", "# nascosto ingresso peso"]
+    righe += [f"{j} {i} {g(v)}" for (j, i), v in sorted(W1.items())]
+    righe += ["", "B1"] + [" ".join(g(v) for v in b1)]
+    righe += ["", f"W2 {len(W2)}", "# uscita nascosto peso"]
+    righe += [f"{i} {j} {g(v)}" for (i, j), v in sorted(W2.items())]
     righe += ["", "B2", " ".join(g(v) for v in b2)]
     righe += ["", "NASCITA", " ".join(g(v) for v in nascita)]
     righe += ["", f"PARAMETRO max_dt {g(MAX_DT)}", "FINE", ""]
     Path(percorso).write_text("\n".join(righe))
-    return N, H, int((W1 != 0).sum() + (W2 != 0).sum())
+    return N, H, len(W1) + len(W2)
 
 
 if __name__ == "__main__":
     dest = Path(__file__).parent / "pesi" / "adam0.pesi"
     n, h, nz = scrivi(dest)
-    print(f"scritto {dest.relative_to(Path.cwd()) if dest.is_relative_to(Path.cwd()) else dest}: rete {n}-{h}-{n}, {nz} pesi non nulli")
+    print(f"scritto pesi/adam0.pesi: rete {n}-{h}-{n}, {nz} pesi non nulli")
