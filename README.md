@@ -9,7 +9,26 @@ learning, ma con coding agent e LLM. Gli agenti progettano e modificano i pesi i
 mirato e conducono esperimenti di scoperta automatica. Riferimenti e ragionamento in
 [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
 
-## Esperimento 01 — rete 2-3-2, chiusura diretta vs incrociata
+Postulato: Adam0 si occupa solo di applicazioni in cui l'input **sovrascrive** i neuroni su
+cui viene scritto. Le reti in cui l'input si somma allo stato sono fuori dal suo campo.
+
+## Banco degli esperimenti (pagina web)
+
+`make start` avvia un server locale su http://127.0.0.1:8000 e apre la pagina nel browser
+(`make serve` non apre il browser, `PORT=9000 make start` cambia porta). Serve solo Python
+con numpy e scipy.
+
+- **Barra laterale** con tutti gli esperimenti.
+- **Classificazione di ogni esperimento**: badge troncabile o perpetua, con o senza memoria,
+  e la barra della configurazione d'anello (eco, ingresso puro, memoria visibile e latente,
+  con gli indici ι, ω, σ, μ). Nell'esperimento 05 la barra segue la configurazione scelta.
+- **Esperimenti 01–03**: grafici di O1, O2 (o H1–H3) nel tempo, con valori al passaggio del
+  mouse e tabella dei dati.
+- **Esperimenti 04–05**: un debugger. Invia un input (genera il labirinto), poi Step fa un
+  giro dell'anello alla volta (tasto →) ed Esegui li fa scorrere (barra spaziatrice). Si
+  vedono lo stato dell'anello, le regole dei neuroni nascosti attivi e il racconto delle
+  frecce. Le reti sono quelle vere degli esperimenti, eseguite dal server.
+ — rete 2-3-2, chiusura diretta vs incrociata
 
 `python3 experiments/exp01_loop_232.py`
 
@@ -63,3 +82,61 @@ Limite: un neurone singolo non è un taglio, perché il segnale passa anche dagl
 neuroni dello stesso strato. Leggere un solo neurone è un'osservazione dell'anello. Per
 Takens, in generale, basta a ricostruire la dinamica a regime. Scrivere in un solo neurone,
 invece, restringe gli stati di partenza raggiungibili.
+
+## Esperimento 04 — una rete chiusa che racconta l'uscita da un labirinto
+
+`python3 experiments/exp04_maze.py` (aggiungi `--show` per vedere il racconto passo per passo)
+
+Applicazione **troncabile**. L'input istantaneo è la foto 8×8 di un labirinto (pixel neri =
+muro). Il prodotto è la sequenza delle direzioni, che si tronca quando si accende il neurone
+di STOP. I pesi **non sono addestrati**: sono costruiti per ragionamento e fanno eseguire
+alla rete la regola della mano destra sul muro.
+
+- Anello di percettroni 0/1, rete 138-957-138, 7523 pesi non nulli.
+- Lo stato che gira contiene tutto: il labirinto ricopiato a ogni giro, la posizione, la
+  direzione in cui la rete guarda, il passo fatto, lo STOP e un neurone narratore.
+- Per il principio dell'esperimento 03 si monitorano solo 4 neuroni (la direzione del passo)
+  oppure un solo neurone narratore: 1–4 = N, E, S, O, e 0 = silenzio.
+- Su 2000 labirinti casuali senza anelli la rete esce in 2000/2000 casi, con la stessa
+  sequenza di un risolutore classico. Dopo lo STOP lo stato resta fermo: il racconto è il
+  transitorio, il silenzio è un punto fisso.
+- Il percorso non è il più corto: in mediana è 2,9 volte più lungo, perché la mano destra
+  esplora anche i vicoli ciechi.
+
+## Esperimento 05 — labirinto con chiave: input successivi e memoria
+
+`python3 experiments/exp05_maze_key.py`
+
+Come l'esperimento 04, ma l'uscita si apre solo se la rete ha raccolto la chiave. Arrivano
+due input in successione, e ogni input **sovrascrive** i neuroni su cui viene scritto:
+
+1. labirinto A con la chiave: la rete la raccoglie, esce, STOP;
+2. labirinto B senza chiave: la rete esce solo se ricorda di avere la chiave.
+
+Rete chiusa 203-1094-203, pesi costruiti. Il neurone CHIAVE è un interruttore che si
+autosostiene: una volta acceso resta acceso finché nessun input lo sovrascrive. Per il
+secondo input si provano tre configurazioni:
+
+| Configurazione | Cosa scrive l'input 2 | Memoria | Esito su 1000 coppie |
+|---|---|---|---|
+| C0 reset completo | tutto | 0% | non esce mai: ha dimenticato la chiave |
+| C1 ricorda la chiave | tutto tranne CHIAVE | 0,5% (1 neurone) | esce sempre |
+| C2 ricorda troppo | solo la foto | 37% | STOP immediato senza muoversi: crede di essere ancora all'uscita di A |
+
+Il racconto dell'input 1 coincide con un risolutore classico in 1000/1000 casi. La
+memoria utile non si misura in quantità ma nella scelta di *quali* neuroni lasciare liberi:
+un solo neurone basta, un terzo dello stato fa danni.
+
+## Teoria delle Configurazioni d'Anello
+
+[docs/teoria-configurazioni-anello.md](docs/teoria-configurazioni-anello.md) classifica le
+applicazioni delle reti chiuse in base a quali neuroni dello strato di taglio si scrivono,
+quali si leggono e quali restano liberi (memoria). Si affianca alla distinzione tra
+applicazioni troncabili e perpetue. Le reti ad anello chiuso, insieme a questo quadro,
+formano quella che in Adam0 chiamiamo **teoria della mente**. Il nome è una libertà
+letteraria, non una tesi sulla mente umana.
+
+## Da fare
+
+- Esperimento 04, versione a onda: la rete prima "pensa" in silenzio propagando un'onda
+  dall'uscita, poi racconta il percorso più corto.

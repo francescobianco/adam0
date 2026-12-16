@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adam0 · banco degli esperimenti</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="viz-root">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-name">Adam0</div>
+        <div class="brand-sub">banco degli esperimenti</div>
+      </div>
+      <nav id="exp-list" aria-label="Esperimenti"></nav>
+      <div class="sidebar-foot">Reti chiuse ad anello · teoria della mente</div>
+    </aside>
+    <main class="main">
+      <header class="exp-head">
+        <div class="exp-kicker" id="exp-kicker"></div>
+        <h1 id="exp-title"></h1>
+        <p id="exp-desc"></p>
+        <div id="exp-class" class="exp-class"></div>
+      </header>
+      <section id="table" class="tavolo" aria-live="polite"></section>
+    </main>
+  </div>
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
