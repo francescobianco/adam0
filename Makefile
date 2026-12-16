@@ -16,3 +16,5 @@ experiments:
 	cd experiments && python3 exp03_cut_point.py
 	cd experiments && python3 exp04_maze.py --trials 200
 	cd experiments && python3 exp05_maze_key.py --trials 200
+	cd experiments && python3 exp06_number_memory.py
+	cd experiments && python3 exp07_sine_clock.py

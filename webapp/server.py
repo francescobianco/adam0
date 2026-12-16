@@ -25,10 +25,14 @@ import exp02_strict_chaotic as e2  # noqa: E402
 import exp03_cut_point as e3  # noqa: E402
 import exp04_maze as e4  # noqa: E402
 import exp05_maze_key as e5  # noqa: E402
+import exp06_number_memory as e6  # noqa: E402
+import exp07_sine_clock as e7  # noqa: E402
 
 DIR_NAMES = ["N", "E", "S", "O"]
 NET4 = e4.build_network()
 NET5 = e5.build_network()
+NET6, LABELS6 = e6.build_network()
+NET7 = e7.build_phase_network()
 
 
 def rng_from(body):
@@ -217,27 +221,22 @@ def api_exp04_step(body):
 # ---------------------------------------------------------------- esperimento 05
 def api_exp05_input(body):
     rng = rng_from(body)
-    which = int(body.get("which", 1))
-    config = body.get("config", "C1 ricorda la chiave")
-    if which == 1 or body.get("state") is None:
-        maze = e5.random_maze(rng)
-        key = e5.random_key(maze, rng)
-        regions = list(e5.REGIONS.keys())
+    with_key = bool(body.get("key", True))
+    maze = e5.random_maze(rng)
+    key = e5.random_key(maze, rng) if with_key else None
+    prev = body.get("state")
+    if prev is None:
+        regions = list(e5.REGIONS.keys())  # il primissimo input scrive tutto
         s0 = np.zeros(e5.N_STATE)
-        config_used = "input iniziale: si scrive tutto"
     else:
-        maze = e5.random_maze(rng)
-        key = None
-        regions = e5.CONFIGS[config]
-        s0 = np.array(body["state"], float)
-        config_used = config
+        regions = [r for r in body.get("regions", list(e5.REGIONS.keys())) if r in e5.REGIONS]
+        s0 = np.array(prev, float)
     s = e5.write_input(s0, e5.photo(maze, key), regions)
     written = sum(len(e5.REGIONS[r]) for r in regions)
     return {"maze": maze.astype(int).tolist(), "key": list(key) if key else None,
             "state": s.tolist(), "decoded": decode(s, REG5),
             "n_state": e5.N_STATE, "n_hidden": int(NET5[0].shape[0]),
-            "entry": list(e5.ENTRY), "exit": list(e5.EXIT),
-            "written": regions, "config": config_used,
+            "entry": list(e5.ENTRY), "exit": list(e5.EXIT), "written": regions,
             "memory_pct": round(100.0 * (e5.N_STATE - written) / e5.N_STATE, 1)}
 
 
@@ -245,10 +244,63 @@ def api_exp05_step(body):
     return step_payload(NET5, np.array(body["state"], float), REG5, e5.loop_step)
 
 
+# ---------------------------------------------------------------- esperimento 06
+def decode6(s):
+    col, lev = e6.read_light(s)
+    reg = s[e6.iM:e6.iM + e6.N_DIG * e6.N_AGE].reshape(e6.N_DIG, e6.N_AGE)
+    x = np.flatnonzero(s[e6.iX:e6.iX + e6.N_DIG] > 0.5)
+    return {"color": col, "level": lev, "F": bool(s[e6.iF] > 0.5),
+            "X": int(x[0]) if len(x) else None, "M": reg.astype(int).tolist()}
+
+
+def api_exp06_new(body):
+    s = np.zeros(e6.N_STATE)
+    return {"state": s.tolist(), "decoded": decode6(s), "n_state": e6.N_STATE,
+            "n_hidden": int(NET6[0].shape[0]), "levels": e6.N_LEV}
+
+
+def api_exp06_input(body):
+    d = int(body["digit"])
+    if not 0 <= d < e6.N_DIG:
+        raise ValueError("la cifra deve essere tra 0 e 9")
+    s = e6.write_input(np.array(body["state"], float), d)
+    return {"state": s.tolist(), "decoded": decode6(s)}
+
+
+def api_exp06_step(body):
+    s, h = e6.loop_step(NET6, np.array(body["state"], float))
+    active = np.flatnonzero(h > 0.5)
+    labels = [LABELS6[k] for k in active]
+    shown = [lab for lab in labels if not lab.startswith("registro fermo")]
+    return {"state": s.tolist(), "decoded": decode6(s), "hidden_active": int(len(active)),
+            "hidden_total": int(NET6[0].shape[0]), "holds": len(labels) - len(shown),
+            "fired": shown}
+
+
+# ---------------------------------------------------------------- esperimento 07
+def api_exp07_new(body):
+    return {"phase": np.zeros(e7.N_STATE).tolist(), "naive": [1.0, 0.0],
+            "n_hidden": int(NET7[0].shape[0]), "f": e7.F_HZ, "design_rate": e7.DESIGN_RATE,
+            "max_dt": e7.MAX_DT}
+
+
+def api_exp07_step(body):
+    dt = float(body["dt"])
+    s, h = e7.phase_step(NET7, e7.write_dt(np.array(body["phase"], float), dt))
+    nv = e7.naive_step(np.array(body["naive"], float))
+    return {"phase": s.tolist(), "naive": nv.tolist(), "sin": float(s[e7.iSIN]),
+            "phi": float(s[e7.iPHI]), "y_naive": float(nv[1]),
+            "dt_used": float(min(max(dt, 0.0), e7.MAX_DT)),
+            "hidden_active": int((h > 0).sum()), "hidden_total": int(len(h))}
+
+
 ROUTES = {
     "/api/exp01": api_exp01, "/api/exp02": api_exp02, "/api/exp03": api_exp03,
     "/api/exp04/new": api_exp04_new, "/api/exp04/step": api_exp04_step,
     "/api/exp05/input": api_exp05_input, "/api/exp05/step": api_exp05_step,
+    "/api/exp06/new": api_exp06_new, "/api/exp06/input": api_exp06_input,
+    "/api/exp06/step": api_exp06_step,
+    "/api/exp07/new": api_exp07_new, "/api/exp07/step": api_exp07_step,
 }
 
 

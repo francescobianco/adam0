@@ -18,17 +18,24 @@ cui viene scritto. Le reti in cui l'input si somma allo stato sono fuori dal suo
 (`make serve` non apre il browser, `PORT=9000 make start` cambia porta). Serve solo Python
 con numpy e scipy.
 
-- **Barra laterale** con tutti gli esperimenti.
-- **Classificazione di ogni esperimento**: badge troncabile o perpetua, con o senza memoria,
-  e la barra della configurazione d'anello (eco, ingresso puro, memoria visibile e latente,
-  con gli indici ι, ω, σ, μ). Nell'esperimento 05 la barra segue la configurazione scelta.
-- **Esperimenti 01–03**: grafici di O1, O2 (o H1–H3) nel tempo, con valori al passaggio del
-  mouse e tabella dei dati.
-- **Esperimenti 04–05**: un debugger. Invia un input (genera il labirinto), poi Step fa un
-  giro dell'anello alla volta (tasto →) ed Esegui li fa scorrere (barra spaziatrice). Si
-  vedono lo stato dell'anello, le regole dei neuroni nascosti attivi e il racconto delle
-  frecce. Le reti sono quelle vere degli esperimenti, eseguite dal server.
- — rete 2-3-2, chiusura diretta vs incrociata
+Ogni esperimento è un **banco di laboratorio**: componenti con pin collegati da fili, come
+negli emulatori di circuiti. Fili blu = dati, gialli = clock, verdi = uscita, tratteggiati =
+sonda.
+
+- **In testa**: badge troncabile o perpetua, con o senza memoria, e la barra della teoria
+  della mente (eco, ingresso puro, memoria visibile e latente, indici ι, ω, σ, μ).
+- **Componenti di ingresso**: generatore di pesi, generatore di labirinti, maschera di
+  scrittura, tastiera numerica.
+- **Rete chiusa**: le regioni dello strato di taglio, ciascuna col suo ruolo (scritta,
+  letta, memoria latente) e il valore attuale.
+- **Clock dell'anello**: un colpo = un giro (Step, Esegui, velocità; tasti → e spazio).
+- **Uscite e strumenti**: oscilloscopio, display del labirinto, nastro delle frecce, luce,
+  registro della memoria, analizzatore logico con le regole dei neuroni nascosti accesi.
+- **Monitor seriale** in basso: racconta cosa succede a ogni input e a ogni evento.
+
+Le reti sono quelle vere degli esperimenti, eseguite dal server un giro alla volta.
+
+## Esperimento 01 — rete 2-3-2, chiusura diretta vs incrociata
 
 `python3 experiments/exp01_loop_232.py`
 
@@ -127,14 +134,52 @@ Il racconto dell'input 1 coincide con un risolutore classico in 1000/1000 casi. 
 memoria utile non si misura in quantità ma nella scelta di *quali* neuroni lasciare liberi:
 un solo neurone basta, un terzo dello stato fa danni.
 
-## Teoria delle Configurazioni d'Anello
+## Esperimento 06 — memoria dei numeri
+
+`python3 experiments/exp06_number_memory.py`
+
+Un umano digita cifre da 0 a 9. A ogni input la rete accende una luce: **rossa** se la cifra
+era tra gli ultimi 3 input, **gialla** se tra gli ultimi 10, **verde** se nuova o più
+vecchia di 10. La luce parte piena e sfuma di un livello a ogni giro dell'anello: ogni input
+produce un racconto troncabile, poi la rete tace.
+
+- Rete chiusa 124-323-124 di percettroni, pesi costruiti.
+- L'input sovrascrive solo la cifra (10 neuroni) e il flag di nuovo input (1 neurone).
+  Il resto, il 91% dello stato, è memoria.
+- La memoria vera è un registro 10×10 (cifra × quanti input fa), **latente**: nessuno lo
+  legge direttamente. A ogni input scorre di una colonna e la colonna 10 si dimentica.
+- La luce (colore e luminosità) è **memoria visibile**: è letta e sopravvive agli input finché
+  non si spegne.
+- Su 5000 input casuali, con giri di attesa casuali tra un input e l'altro, il colore è
+  corretto in 5000/5000 casi.
+
+## Esperimento 07 — sinusoide a 2 Hz indipendente dal clock
+
+`python3 experiments/exp07_sine_clock.py` · studio: [docs/studio-invarianza-clock.md](docs/studio-invarianza-clock.md)
+
+Applicazione **perpetua**. Due generatori girano sullo stesso clock:
+
+- **ingenuo**: ruota di un angolo fisso a ogni giro. È a 2 Hz solo alla velocità per cui è
+  tarato (20 giri/s): a 10 giri/s va a 1 Hz, a 50 giri/s a 5 Hz;
+- **con tempo**: rete 3-326-3. Un cronometro riscrive a ogni giro il neurone DT con il tempo
+  reale trascorso (input **continuo**). La rete accumula una fase `φ + 2·DT` e ne legge il
+  seno. Resta a **2,00 Hz** da 5 a 200 giri/s, anche con il periodo del clock che varia del
+  ±30%. L'errore massimo, 1,2·10⁻³, viene solo dall'interpolazione del seno.
+
+Sotto i 4 giri/s (limite di Nyquist) i campioni sono ancora esatti, ma chi li guarda vede
+un'onda alias. Il clock limita ciò che si osserva, non la correttezza della rete. Lo studio
+spiega cosa serve a una rete per essere indipendente dal mezzo che la fa girare: ricevere il
+tempo, comporre i passi come un flusso continuo e tenere lo stato in coordinate in cui il
+tempo si somma.
+
 
 [docs/teoria-configurazioni-anello.md](docs/teoria-configurazioni-anello.md) classifica le
 applicazioni delle reti chiuse in base a quali neuroni dello strato di taglio si scrivono,
 quali si leggono e quali restano liberi (memoria). Si affianca alla distinzione tra
 applicazioni troncabili e perpetue. Le reti ad anello chiuso, insieme a questo quadro,
 formano quella che in Adam0 chiamiamo **teoria della mente**. Il nome è una libertà
-letteraria, non una tesi sulla mente umana.
+letteraria, non una tesi sulla mente umana. La sezione 7 distingue gli input **continui**,
+riscritti a ogni giro, da quelli **a richiesta**, scritti solo quando arriva un evento.
 
 ## Da fare
 

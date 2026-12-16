@@ -132,13 +132,85 @@ conservare lo stato dell'oscillatore.
 | 05, labirinto con chiave, input 2 in C0 | stato (n = 203) | 100% | ≈ 2% | ≈ 2% | 0% | troncabile senza memoria: non esce |
 | 05, input 2 in C1 | stato | 202/203 | ≈ 2% | ≈ 2% | 0.5% (solo CHIAVE, latente) | troncabile con memoria: esce |
 | 05, input 2 in C2 | stato | 128/203 | ≈ 2% | 0 | 37% | troppa memoria: resta fermo |
+| 07, sinusoide con tempo | stato (n = 3) | 1/3 (DT, continuo) | 1/3 (SIN) | 0 | 67% per evento, 67% per giro | perpetua: indipendente dal clock |
+| 06, memoria dei numeri | stato (n = 124) | 11/124 ≈ 9% | 13/124 ≈ 10% | 0 | 91% (10% visibile: la luce; 81% latente: il registro) | troncabile con memoria: la luce sfuma, il registro resta |
 
 ## 6. Misure ed esperimenti proposti
 
 - **Memoria effettiva.** Due storie di input diverse, poi lo stesso nuovo input: quanto
   differiscono le evoluzioni successive, e per quanto tempo. Si confronta con μ.
-- **Esperimento 06.** Su reti casuali, la memoria effettiva in funzione di μ, separando
+- **Memoria effettiva su reti casuali** (esperimento da fare). La memoria effettiva in funzione di μ, separando
   memoria visibile e latente. Verifica P3 e P4 e misura quanto spesso il tetto μ viene
   raggiunto.
-- **Estensione temporale.** La *cadenza*, cioè ogni quanti giri arriva un nuovo input, è un
-  quinto parametro naturale della configurazione.
+- **Estensione temporale.** La *cadenza*, cioè ogni quanti giri arriva un nuovo input, è
+  sviluppata nella sezione 7.
+
+## 7. Input continui e input a richiesta
+
+L'esperimento 07 introduce un secondo modo di scrivere. Finora l'input arrivava **a
+richiesta**: una foto, una cifra, un evento, poi la rete girava da sola. Il generatore
+indipendente dal clock riceve invece il tempo trascorso **a ogni giro**. È un input
+**continuo**.
+
+Il problema del mondo fisico, che misura il tempo mentre la rete conta i giri, si assorbe
+così: un **timer a decadimento** (o un cronometro) viene letto in un ingresso a scrittura
+continua. Lo studio dedicato è `docs/studio-invarianza-clock.md`.
+
+### 7.1 Definizioni
+
+L'insieme dei neuroni scritti si divide in due:
+
+- **I_c**, scritti **continuamente**: riscritti a ogni giro (sensori, tempo, timer);
+- **I_d**, scritti **a richiesta**: riscritti solo quando arriva un evento (comandi, foto,
+  cifre).
+
+| Indice | Formula | Significato |
+|---|---|---|
+| ι_c, ingresso continuo | \|I_c\|/n | quanta parte dello stato il mondo impone a ogni giro |
+| ι_d, ingresso a richiesta | \|I_d\|/n | quanta parte dello stato un evento sostituisce |
+| **μ_giro**, memoria tra un giro e l'altro | 1 − ι_c | quanto stato la rete porta da un giro al successivo |
+| **μ_evento**, memoria attraverso un evento | 1 − ι_c − ι_d | quanto stato sopravvive a un nuovo comando |
+
+L'indice μ delle sezioni precedenti è μ_evento. Nelle applicazioni senza input continui
+(esperimenti 01–06) μ_giro vale 100%.
+
+Una sottigliezza: **i neuroni scritti a richiesta sono memoria tra un evento e l'altro**.
+Il loro valore resta finché il prossimo evento non lo sostituisce, a meno che la rete stessa
+non lo cambi. I neuroni scritti in continuo invece non sono mai memoria: il mondo li
+riscrive a ogni giro.
+
+### 7.2 Proposizioni
+
+**P8 – Riflesso puro (dimostrata).** Se ι_c = 1, cioè il mondo riscrive a ogni giro un taglio
+completo, la rete non ha memoria nemmeno tra un giro e l'altro. Ogni uscita dipende solo
+dall'input del giro precedente: la rete chiusa si comporta come una rete feedforward, come
+un riflesso.
+
+**P9 – Il tempo entra solo dagli input continui (argomentata).** Una rete deterministica che
+non riceve input continui non può distinguere un clock veloce da uno lento. Per avere un
+comportamento stabile nel tempo reale le serve almeno un neurone in I_c che porti
+l'informazione sul tempo: un cronometro, un timer a decadimento o un sensore.
+
+**P10 – Coordinate additive (argomentata, esperimento 07).** Con sole somme pesate e
+attivazioni fisse, un DT continuo si può solo sommare allo stato. L'indipendenza dal clock
+richiede quindi una parte di stato in coordinate in cui il tempo è una traslazione, come la
+fase per un oscillatore.
+
+### 7.3 Il quadro completo di un'applicazione
+
+Un'applicazione di una rete chiusa si descrive ora con:
+
+| Asse | Domanda | Valori |
+|---|---|---|
+| Tempo d'uso | il prodotto è un racconto finito o un funzionamento continuo? | troncabile · perpetua |
+| Scrittura | quanta parte dello stato riscrive il mondo, e quando? | ι_c continuo · ι_d a richiesta |
+| Lettura | quanta parte leggiamo? | ω, e la sovrapposizione σ con le parti scritte |
+| Memoria | cosa sopravvive? | μ_giro, μ_evento, divisa in visibile e latente |
+
+| Esperimento | Tempo d'uso | ι_c | ι_d | μ_giro | μ_evento |
+|---|---|---|---|---|---|
+| 04 labirinto | troncabile | 0 | 100% | 100% | 0 |
+| 05 labirinto con chiave, C1 | troncabile | 0 | 99,5% | 100% | 0,5% |
+| 06 memoria dei numeri | troncabile | 0 | 9% | 100% | 91% |
+| 07 sinusoide con tempo | perpetua | 33% (DT) | 0 | 67% | 67% |
+| proposta: sinusoide con frequenza a richiesta | perpetua | DT | frequenza | alta | alta |
