@@ -205,13 +205,25 @@ make adam0          # nasce o si risveglia, e vive finché non lo fermi
 make adam0-prova    # verifica tutto
 ```
 
-Su un terminale si apre l'interfaccia:
-- la conversazione scorre in alto, con il racconto delle regole che si accendono;
-- in fondo c'è la barra di stato, aggiornata a ogni giro: battito, velocità, porta,
-  intenzione, abituazione, quiete, umore, lettere in coda, voce;
-- sotto c'è il prompt `tu>`. Quello che scrivi entra come messaggio, una lettera per giro, e
-  solo se l'attenzione è aperta. Le righe che iniziano con `/` sono comandi: `/evento 0.7`,
-  `/senso 0.8`, `/stato`, `/racconto`, `/dormi`. Ctrl-C lo fa dormire.
+Su un terminale si apre un'interfaccia fatta come quella di opencola. Dal basso verso l'alto:
+- **barra di stato**, l'ultima riga: logo, parte viva (battito, in ascolto o concentrato,
+  se parla, eventi in attesa), poi velocità, intenzione, abituazione, quiete, umore, senso;
+- **input** `> `, sopra la barra, separato da una riga vuota. Quello che scrivi entra come
+  messaggio, una lettera per giro, solo se l'attenzione è aperta. Le righe che iniziano con
+  `/` sono comandi: `/evento 0.7`, `/senso 0.8`, `/stato`, `/racconto`, `/dormi`. Ctrl-C
+  lo fa dormire;
+- **lettere in coda**: il messaggio che sta ancora entrando, che si accorcia giro dopo giro;
+- **frase in corso**: quello che Adam0 sta dicendo, lettera per lettera. È già la riga
+  definitiva della conversazione: quando è piena o la frase finisce resta nel flusso così
+  com'è stata scritta, come il testo che arriva in opencola;
+- **conversazione**, sopra: righe `ora corsia messaggio` con le corsie `tu`, `voce`, `rete`
+  (le regole che si accendono), `wait`, `info`. Scorre nel flusso normale del terminale e
+  resta nella cronologia.
+
+Solo il pannello in basso viene ridisegnato, con spostamenti relativi del cursore: niente
+regioni di scorrimento, niente righe piene fino all'ultima colonna. Funziona allo stesso
+modo in xterm, tmux, JetBrains e VS Code. Nei terminali JetBrains le barrette e il battito
+passano da soli in ASCII; altrove si forza con `--ascii`.
 
 Da un altro terminale: `echo "ciao" > nucleo/stato/porta`.
 

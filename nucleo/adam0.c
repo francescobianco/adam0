@@ -290,105 +290,361 @@ static void salva_stato(const char *percorso, const Rete *r, const double *s)
     if (rename(tmp, percorso)) fprintf(stderr, "adam0: rename fallito: %s\n", strerror(errno));
 }
 
-/* ------------------------------------------------------------------ l'interfaccia nel terminale */
+/* ------------------------------------------------------------------ l'interfaccia nel terminale
+ *
+ * Come la TUI di opencola. Dal basso verso l'alto:
+ *
+ *     barra di stato          l'ultima riga
+ *     (riga vuota)
+ *     > input                 quello che scrivi, anche su più righe
+ *     (riga vuota)
+ *     lettere in coda         il messaggio che entra, una lettera per giro
+ *     frase in corso          quello che Adam0 sta dicendo
+ *     conversazione           tutto il resto, sopra: scorre nel flusso normale del
+ *                             terminale e resta nella sua cronologia
+ *
+ * Solo il pannello in basso viene ridisegnato, con spostamenti relativi del cursore:
+ * niente regioni di scorrimento, niente righe assolute, nessuna riga piena fino all'ultima
+ * colonna. È quello che funziona uguale in xterm, tmux, JetBrains e VS Code.
+ */
 
+typedef struct { const char *cuore_on, *cuore_off, *pieno, *vuoto, *punto; } Glifi;
+static const Glifi UNICODE = {"♥", "♡", "█", "░", "·"};
+static const Glifi ASCII = {"*", "o", "#", "-", "."};
+
+#define STORICO 2000
 typedef struct {
-    int on, H, W;
-    char riga[1024];   /* quello che stai scrivendo */
+    int on;
+    char riga[1024];             /* quello che stai scrivendo */
     size_t len;
-    char vivo[1024];   /* la frase che Adam0 sta dicendo */
-    int esc;           /* dentro una sequenza di escape della tastiera */
+    int esc;                     /* dentro una sequenza di escape della tastiera */
+    char vivo[1024];             /* la frase che Adam0 sta dicendo */
+    char coda[1024];             /* le lettere del messaggio che devono ancora entrare */
+    char barra[2048];            /* la barra di stato, già colorata */
+    int riga_cursore;            /* la riga del cursore dentro il pannello */
+    int min_righe;               /* il pannello non si accorcia: resta in fondo */
+    int H, W;
+    char *storico[STORICO];      /* le ultime righe stampate, per ridisegnare dopo un resize */
+    int nstorico;
+    const Glifi *g;
     struct termios orig;
 } Tui;
 
 static Tui T;
-static volatile sig_atomic_t ridimensiona = 0;
-static void al_winch(int sig) { (void)sig; ridimensiona = 1; }
 
-static void tui_misura(void)
+static void dimensioni(int *W, int *H)
 {
     struct winsize ws;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row >= 8 && ws.ws_col >= 20) {
-        T.H = ws.ws_row;
-        T.W = ws.ws_col;
-    } else {
-        T.H = 24;
-        T.W = 80;
+    *W = 80;
+    *H = 24;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0) {
+        *W = ws.ws_col;
+        *H = ws.ws_row;
     }
 }
 
-static void tui_prompt(void)
+/* Colonne occupate, saltando i colori. */
+static int larghezza(const char *s)
 {
+    int w = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == 0x1b) { while (*p && !isalpha(*p)) p++; if (!*p) break; continue; }
+        if ((*p & 0xC0) != 0x80) w++;
+    }
+    return w;
+}
+
+/* Copia al massimo "colonne" caratteri visibili, tenendo i colori. */
+static void tronca(char *out, size_t cap, const char *in, int colonne)
+{
+    size_t k = 0;
+    int w = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && k + 8 < cap;) {
+        if (*p == 0x1b) {
+            while (*p && k + 8 < cap) {
+                out[k++] = (char)*p;
+                if (isalpha(*p++)) break;
+            }
+            continue;
+        }
+        if ((*p & 0xC0) != 0x80) {
+            if (w >= colonne) break;
+            w++;
+        }
+        out[k++] = (char)*p++;
+    }
+    out[k] = 0;
+}
+
+/* Le righe del pannello e la posizione del cursore (riga 0-based, colonna 1-based). */
+typedef struct { char r[64][1024]; int n, cur_riga, cur_col; } Pannello;
+
+static void aggiungi(Pannello *P, const char *testo)
+{
+    if (P->n < 64) tronca(P->r[P->n++], sizeof P->r[0], testo, T.W - 1);
+}
+
+static void componi(Pannello *P)
+{
+    char b[2048];
+    P->n = 0;
+    if (T.vivo[0]) aggiungi(P, T.vivo);
+    if (T.coda[0]) {
+        aggiungi(P, "");
+        snprintf(b, sizeof b, "\x1b[2m  in coda: %s\x1b[0m", T.coda);
+        aggiungi(P, b);
+    }
+    aggiungi(P, "");
+    /* l'input, a capo ogni W-3 colonne */
+    int disp = T.W - 3 > 1 ? T.W - 3 : 1;
     const char *p = T.riga;
-    while (strlen(p) > (size_t)(T.W > 10 ? T.W - 6 : 4)) p++;
-    printf("\x1b[%d;1H\x1b[2K\x1b[1mtu>\x1b[0m %s", T.H, p);
+    int prima = 1, col = 3;
+    do {
+        char pezzo[1024];
+        size_t k = 0;
+        int w = 0;
+        while (*p && w < disp && k + 4 < sizeof pezzo) {
+            pezzo[k++] = *p++;
+            while ((*p & 0xC0) == 0x80 && k + 1 < sizeof pezzo) pezzo[k++] = *p++;
+            w++;
+        }
+        pezzo[k] = 0;
+        snprintf(b, sizeof b, "%s%s", prima ? "> " : "  ", pezzo);
+        P->cur_riga = P->n;
+        col = 3 + w;
+        aggiungi(P, b);
+        prima = 0;
+    } while (*p);
+    if (col > T.W - 1) col = T.W - 1;
+    P->cur_col = col;
+    aggiungi(P, "");
+    aggiungi(P, T.barra);
+    /* troppo alto per il terminale: toglie righe in cima */
+    int troppe = P->n - (T.H - 1);
+    if (troppe > 0 && T.H > 1) {
+        memmove(P->r, P->r + troppe, (size_t)(P->n - troppe) * sizeof P->r[0]);
+        P->n -= troppe;
+        P->cur_riga = P->cur_riga > troppe ? P->cur_riga - troppe : 0;
+    }
+}
+
+static void scrivi_pannello(const Pannello *P)
+{
+    for (int i = 0; i < P->n; i++) {
+        if (i) fputs("\r\n", stdout);
+        fputs(P->r[i], stdout);
+        fputs("\x1b[0m", stdout);
+    }
+    int su = P->n - 1 - P->cur_riga;
+    if (su > 0) printf("\x1b[%dA", su);
+    putchar('\r');
+    if (P->cur_col > 1) printf("\x1b[%dC", P->cur_col - 1);
+    fputs("\x1b[?25h\x1b[?2026l", stdout);
+    T.riga_cursore = P->cur_riga;
     fflush(stdout);
 }
 
-static void tui_vivo(void)
+/* Stampa "righe" sopra il pannello (possono essere NULL) e ridisegna il pannello. */
+static void dipingi(const char *righe)
 {
-    printf("\x1b[%d;1H\x1b[2K", T.H - 3);
-    if (T.vivo[0]) printf("\x1b[1;36madam0>\x1b[0m \x1b[36m%s\x1b[0m", T.vivo);
+    static Pannello P;
+    int W, H, nuove = 0;
+    dimensioni(&W, &H);
+    T.W = W;
+    T.H = H;
+    componi(&P);
+    if (righe) for (const char *q = righe; *q; q++) nuove += *q == '\n';
+    int min = T.min_righe - nuove;
+    if (min < P.n) min = P.n;
+    if (min > H) min = H;
+    T.min_righe = min;
+    int pad = min - P.n;
+    if (pad > 0) {
+        memmove(P.r + pad, P.r, (size_t)P.n * sizeof P.r[0]);
+        for (int i = 0; i < pad; i++) P.r[i][0] = 0;
+        P.n += pad;
+        P.cur_riga += pad;
+    }
+    fputs("\x1b[?2026h\x1b[?25l\r", stdout);
+    if (T.riga_cursore > 0) printf("\x1b[%dA", T.riga_cursore);
+    fputs("\x1b[J", stdout);
+    if (righe) {
+        for (const char *q = righe; *q;) {
+            const char *nl = strchr(q, '\n');
+            size_t l = nl ? (size_t)(nl - q) : strlen(q);
+            fwrite(q, 1, l, stdout);
+            fputs("\x1b[0m\r\n", stdout);
+            if (T.nstorico == STORICO) {
+                free(T.storico[0]);
+                memmove(T.storico, T.storico + 1, (STORICO - 1) * sizeof *T.storico);
+                T.nstorico--;
+            }
+            T.storico[T.nstorico++] = strndup(q, l);
+            q += l + (nl ? 1 : 0);
+        }
+    }
+    scrivi_pannello(&P);
 }
 
-/* Una riga nella conversazione: scorre sopra la frase in corso. */
-static void tui_riga(const char *testo)
+/* Ridisegna tutto lo schermo: le ultime righe della conversazione, poi il pannello. */
+static void ridisegna_tutto(void)
 {
-    printf("\x1b[%d;1H\x1b[2K%s\n", T.H - 3, testo);
-    tui_vivo();
-    tui_prompt();
+    static Pannello P;
+    dimensioni(&T.W, &T.H);
+    componi(&P);
+    int posto = T.H - P.n;
+    int da = T.nstorico > posto ? T.nstorico - posto : 0;
+    fputs("\x1b[?2026h\x1b[?25l\x1b[H\x1b[2J", stdout);
+    for (int i = 0; i < posto - (T.nstorico - da); i++) fputs("\r\n", stdout);
+    char b[4096];
+    for (int i = da; i < T.nstorico; i++) {
+        tronca(b, sizeof b, T.storico[i], T.W - 1);
+        fputs(b, stdout);
+        fputs("\x1b[0m\r\n", stdout);
+    }
+    T.min_righe = P.n;
+    scrivi_pannello(&P);
 }
 
-static void tui_regione(void)
+static void tui_pannello(void)
 {
-    printf("\x1b[2J\x1b[1;%dr", T.H - 3);
+    if (!T.on) return;
+    int W, H;
+    dimensioni(&W, &H);
+    if (W != T.W || H != T.H) ridisegna_tutto();
+    else dipingi(NULL);
 }
 
-static void tui_avvia(void)
+/* Una riga di conversazione: "ora corsia messaggio", a capo sotto il messaggio. */
+static const char *colore_corsia(const char *c)
 {
+    if (!strcmp(c, "tu  ")) return "\x1b[1;97m";
+    if (!strcmp(c, "voce")) return "\x1b[38;5;80m";
+    if (!strcmp(c, "rete")) return "\x1b[38;5;75m";
+    if (!strcmp(c, "wait")) return "\x1b[38;5;178m";
+    return "\x1b[2m";
+}
+
+static void tui_evento(const char *corsia, const char *msg, const char *stile_msg)
+{
+    char ora[16], out[8192];
+    time_t t = time(NULL);
+    strftime(ora, sizeof ora, "%H:%M:%S", localtime(&t));
+    int rientro = 14, larg = T.W - 1 - rientro;
+    if (larg < 10) larg = 10;
+    size_t k = 0;
+    const char *p = msg;
+    int prima = 1;
+    do {
+        if (prima)
+            k += (size_t)snprintf(out + k, sizeof out - k, "\x1b[2m%s\x1b[0m %s%s\x1b[0m ", ora, colore_corsia(corsia), corsia);
+        else
+            k += (size_t)snprintf(out + k, sizeof out - k, "%*s", rientro, "");
+        k += (size_t)snprintf(out + k, sizeof out - k, "%s", stile_msg);
+        int w = 0;
+        /* a capo sull'ultimo spazio che sta nella riga */
+        const char *fine = p, *spazio = NULL;
+        while (*fine && w < larg) {
+            if (*fine == ' ') spazio = fine;
+            fine++;
+            while ((*fine & 0xC0) == 0x80) fine++;
+            w++;
+        }
+        if (*fine && spazio && spazio > p) fine = spazio;
+        while (p < fine && k + 4 < sizeof out) out[k++] = *p++;
+        while (*p == ' ') p++;
+        k += (size_t)snprintf(out + k, sizeof out - k, "\x1b[0m\n");
+        prima = 0;
+    } while (*p && k + 64 < sizeof out);
+    out[k] = 0;
+    dipingi(out);
+}
+
+/* La voce scorre come in opencola: la riga in corso è già quella definitiva (ora, corsia,
+ * testo) e quando è piena o la frase finisce resta nel flusso così com'è stata scritta. */
+static struct { char ora[16]; char riga[512]; int prima, attiva; } V;
+
+static void voce_formatta(void)
+{
+    if (V.prima)
+        snprintf(T.vivo, sizeof T.vivo, "\x1b[2m%s\x1b[0m %svoce\x1b[0m \x1b[36m%s\x1b[0m", V.ora,
+                 colore_corsia("voce"), V.riga);
+    else
+        snprintf(T.vivo, sizeof T.vivo, "%14s\x1b[36m%s\x1b[0m", "", V.riga);
+}
+
+static void voce_lettera(char c)
+{
+    if (!V.attiva) {
+        time_t t = time(NULL);
+        strftime(V.ora, sizeof V.ora, "%H:%M:%S", localtime(&t));
+        V.riga[0] = 0;
+        V.prima = V.attiva = 1;
+    }
+    size_t l = strlen(V.riga);
+    if (l + 1 < sizeof V.riga) {
+        V.riga[l] = c;
+        V.riga[l + 1] = 0;
+    }
+    int W, H;
+    dimensioni(&W, &H);
+    if (14 + (int)strlen(V.riga) > W - 1) {
+        /* riga piena: resta com'è fino all'ultimo spazio, il resto continua sotto */
+        char *sp = strrchr(V.riga, ' ');
+        char resto[1024] = "";
+        if (sp && sp != V.riga) {
+            snprintf(resto, sizeof resto, "%s", sp + 1);
+            *sp = 0;
+        } else {
+            snprintf(resto, sizeof resto, "%s", V.riga + strlen(V.riga) - 1);
+            V.riga[strlen(V.riga) - 1] = 0;
+        }
+        voce_formatta();
+        char riga[2048];
+        snprintf(riga, sizeof riga, "%s\n", T.vivo);
+        T.vivo[0] = 0;
+        dipingi(riga);
+        snprintf(V.riga, sizeof V.riga, "%s", resto);
+        V.prima = 0;
+    }
+    voce_formatta();
+}
+
+static void voce_fine(void)
+{
+    if (!V.attiva) return;
+    voce_formatta();
+    char riga[2048];
+    snprintf(riga, sizeof riga, "%s\n", T.vivo);
+    T.vivo[0] = 0;
+    V.attiva = 0;
+    dipingi(riga);
+}
+
+static void tui_avvia(int ascii)
+{
+    const char *te = getenv("TERMINAL_EMULATOR");
+    T.g = ascii || (te && strstr(te, "JetBrains")) ? &ASCII : &UNICODE;
     tcgetattr(STDIN_FILENO, &T.orig);
     struct termios t = T.orig;
     t.c_lflag &= ~(ICANON | ECHO);
     t.c_cc[VMIN] = 0;
     t.c_cc[VTIME] = 0;
     tcsetattr(STDIN_FILENO, TCSANOW, &t);
-    tui_misura();
-    printf("\x1b[?7l");
-    tui_regione();
     T.on = 1;
-    struct sigaction sa = {0};
-    sa.sa_handler = al_winch;
-    sigaction(SIGWINCH, &sa, NULL);
+    ridisegna_tutto();
 }
 
 static void tui_chiudi(void)
 {
     if (!T.on) return;
     T.on = 0;
-    printf("\x1b[r\x1b[?7h\x1b[%d;1H\x1b[2K\n", T.H);
+    /* toglie il pannello: la conversazione resta sopra, nella cronologia */
+    fputs("\x1b[0m\r", stdout);
+    if (T.riga_cursore > 0) printf("\x1b[%dA", T.riga_cursore);
+    fputs("\x1b[J\x1b[?25h\x1b[?2026l", stdout);
     fflush(stdout);
     tcsetattr(STDIN_FILENO, TCSANOW, &T.orig);
-}
-
-/* Larghezza a schermo, contando i caratteri UTF-8 e saltando le sequenze di escape. */
-static int larghezza(const char *s)
-{
-    int w = 0;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        if (*p == 0x1b) {
-            while (*p && !isalpha(*p)) p++;
-            if (!*p) break;
-            continue;
-        }
-        if ((*p & 0xC0) != 0x80) w++;
-    }
-    return w;
-}
-
-static void tui_barra(int riga, const char *testo)
-{
-    int pad = T.W - larghezza(testo);
-    printf("\x1b[%d;1H\x1b[7m%s%*s\x1b[0m", riga, testo, pad > 0 ? pad : 0, "");
 }
 
 static void barretta(char *out, size_t cap, double v, int larg)
@@ -398,7 +654,25 @@ static void barretta(char *out, size_t cap, double v, int larg)
     int pieni = (int)lround(v * larg);
     size_t k = 0;
     out[0] = 0;
-    for (int i = 0; i < larg && k + 4 < cap; i++) k += (size_t)snprintf(out + k, cap - k, "%s", i < pieni ? "█" : "░");
+    for (int i = 0; i < larg && k + 4 < cap; i++)
+        k += (size_t)snprintf(out + k, cap - k, "%s", i < pieni ? T.g->pieno : T.g->vuoto);
+}
+
+/* La barra di stato come in opencola: logo, parte viva, il resto; larga W-1 colonne. */
+static void componi_barra(const char *vivo, const char *resto)
+{
+    int W, H;
+    dimensioni(&W, &H);
+    int larg = W - 1;
+    char logo[64], v[512], r[1024];
+    snprintf(logo, sizeof logo, " Adam0 ");
+    tronca(v, sizeof v, vivo, larg - larghezza(logo));
+    tronca(r, sizeof r, resto, larg - larghezza(logo) - larghezza(v));
+    int pad = larg - larghezza(logo) - larghezza(v) - larghezza(r);
+    snprintf(T.barra, sizeof T.barra,
+             "\x1b[1;97m\x1b[48;2;92;46;168m%s\x1b[0m\x1b[48;2;30;90;60m\x1b[97m%s\x1b[0m"
+             "\x1b[48;2;45;55;65m\x1b[38;2;190;200;210m%s%*s\x1b[0m",
+             logo, v, r, pad > 0 ? pad : 0, "");
 }
 
 /* ------------------------------------------------------------------ il mondo */
@@ -425,14 +699,13 @@ static int traccia = 0;
 static void scrivi(int stile, const char *testo)
 {
     if (T.on) {
-        char b[2048];
         switch (stile) {
-        case 0: snprintf(b, sizeof b, "\x1b[2m  · %s\x1b[0m", testo); break;
-        case 1: snprintf(b, sizeof b, "\x1b[1mtu>\x1b[0m %s", testo); break;
-        case 2: snprintf(b, sizeof b, "\x1b[1;36madam0>\x1b[0m \x1b[36m%s\x1b[0m", testo); break;
-        default: snprintf(b, sizeof b, "\x1b[33m%s\x1b[0m", testo);
+        case 0: tui_evento("rete", testo, "\x1b[2m"); break;
+        case 1: tui_evento("tu  ", testo, "\x1b[1;97m"); break;
+        case 2: tui_evento("voce", testo, "\x1b[36m"); break;
+        case 4: tui_evento("wait", testo, ""); break;
+        default: tui_evento("info", testo, "");
         }
-        tui_riga(b);
     } else {
         const char *pre = stile == 2 ? "adam0> " : stile == 1 ? "tu> " : "";
         printf(traccia ? "# [%8.2f s] %s%s\n" : "[%8.2f s] %s%s\n", t_sim, pre, testo);
@@ -623,7 +896,8 @@ static void leggi_tasti(Mondo *m)
                 snprintf(riga, sizeof riga, "%s", T.riga);
                 T.riga[0] = 0;
                 T.len = 0;
-                if (riga[0]) scrivi(1, riga);
+                if (riga[0] && riga[0] != '/') scrivi(1, riga);
+                else if (riga[0]) scrivi(3, riga);
                 comando(m, riga);
             } else if (c == 0x7f || c == 0x08) {
                 while (T.len > 0 && ((unsigned char)T.riga[T.len - 1] & 0xC0) == 0x80) T.len--;
@@ -639,7 +913,7 @@ static void leggi_tasti(Mondo *m)
                 T.riga[T.len] = 0;
             }
         }
-        tui_prompt();
+        tui_pannello();
     }
 }
 
@@ -685,6 +959,7 @@ static void aiuto(void)
          "  --rinasci          ignora la memoria salvata e riparte dalla nascita\n"
          "  --hz X             velocità del clock in giri al secondo (predefinito 20)\n"
          "  --semplice         niente interfaccia: righe di testo (automatico se non è un terminale)\n"
+         "  --ascii            interfaccia con soli caratteri ASCII (automatico nei terminali JetBrains)\n"
          "  --stampa X         in modalità semplice, righe di stato al secondo (predefinito 0)\n"
          "  --porta FIFO       accetta messaggi e comandi anche da una FIFO (la crea se manca)\n"
          "  --uscite FILE      riscrive le uscite continue in un file, due volte al secondo\n"
@@ -720,7 +995,7 @@ int main(int argc, char **argv)
     const char *f_uscite = NULL, *f_copione = NULL;
     double hz = 20, stampa = 0, dt_sim = 0;
     long giri_max = -1;
-    int rinasci = 0, semplice = 0;
+    int rinasci = 0, semplice = 0, ascii = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -730,6 +1005,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--rinasci")) rinasci = 1;
         else if (!strcmp(a, "--hz")) hz = atof(VAL());
         else if (!strcmp(a, "--semplice")) semplice = 1;
+        else if (!strcmp(a, "--ascii")) ascii = 1;
         else if (!strcmp(a, "--stampa")) stampa = atof(VAL());
         else if (!strcmp(a, "--porta")) f_porta = VAL();
         else if (!strcmp(a, "--uscite")) f_uscite = VAL();
@@ -756,7 +1032,7 @@ int main(int argc, char **argv)
     double *h = alloca_zero(r.h, sizeof *h), *hprec = alloca_zero(r.h, sizeof *hprec);
 
     int usa_tui = !semplice && !traccia && dt_sim <= 0 && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
-    if (usa_tui) tui_avvia();
+    if (usa_tui) tui_avvia(ascii);
 
     /* Configurazione d'anello: le percentuali della teoria. */
     int conta[N_RUOLI] = {0};
@@ -808,10 +1084,7 @@ int main(int argc, char **argv)
     char frase[1024] = "";
     size_t lfrase = 0;
     int parlava = 0;
-    if (usa_tui) {
-        racconta(3, "vive a %.0f giri/s. Scrivi una frase e premi invio; /aiuto per i comandi, Ctrl-C per farlo dormire.", hz);
-        tui_prompt();
-    }
+    if (usa_tui) racconta(3, "vive a %.0f giri/s. Scrivi una frase e premi invio; /aiuto per i comandi, Ctrl-C per farlo dormire.", hz);
 
     while (!fermati && (giri_max < 0 || giro < giri_max)) {
         /* 1. tempo reale */
@@ -830,12 +1103,6 @@ int main(int argc, char **argv)
         dt_medio += 0.05 * (dt - dt_medio);
 
         /* 2. quello che arriva dal mondo */
-        if (ridimensiona) {
-            ridimensiona = 0;
-            tui_misura();
-            tui_regione();
-            tui_vivo();
-        }
         if (usa_tui) leggi_tasti(&m);
         leggi_porta(&tastiera, &m);
         leggi_porta(&porta, &m);
@@ -856,7 +1123,7 @@ int main(int argc, char **argv)
                 if (m.racconto) racconta(0, "porta: entra l'evento %.2f", m.evento);
             } else if (!m.avvisato) {
                 m.avvisato = 1;
-                racconta(0, "porta: l'evento %.2f aspetta, l'attenzione è chiusa", m.evento);
+                racconta(4, "porta: l'evento %.2f aspetta, l'attenzione è chiusa", m.evento);
             }
         }
         if (in_coda(&m)) {
@@ -866,7 +1133,7 @@ int main(int argc, char **argv)
                 m.testa = (m.testa + 1) % CODA;
             } else if (!m.avvisato_testo) {
                 m.avvisato_testo = 1;
-                racconta(0, "il messaggio aspetta: l'attenzione è chiusa");
+                racconta(4, "il messaggio aspetta: l'attenzione è chiusa");
             }
         }
         if (traccia) stampa_traccia(&r, 'S', giro, s);
@@ -895,16 +1162,12 @@ int main(int argc, char **argv)
                 frase[lfrase++] = X.voce_c[best];
                 frase[lfrase] = 0;
             }
-            if (T.on) {
-                snprintf(T.vivo, sizeof T.vivo, "%s", frase);
-                tui_vivo();
-                tui_prompt();
-            }
+            if (T.on) voce_lettera(X.voce_c[best]);
         }
         int parla = X.iPARLANDO >= 0 && s[X.iPARLANDO] > 0.5;
         if (parlava && !parla && lfrase) {
-            T.vivo[0] = 0;
-            scrivi(2, frase);
+            if (T.on) voce_fine();
+            else scrivi(2, frase);
             lfrase = 0;
             frase[0] = 0;
         }
@@ -913,18 +1176,25 @@ int main(int argc, char **argv)
         /* 8. uscite continue: traccia, barra di stato, righe, file */
         if (traccia) stampa_traccia(&r, 'T', giro, s);
         if (T.on) {
-            char a[64], b[64], c[64], l1[1024], l2[1024];
-            barretta(a, sizeof a, val(s, iINT), 8);
-            barretta(b, sizeof b, val(s, iABI), 6);
-            barretta(c, sizeof c, val(s, iUMO), 6);
-            snprintf(l1, sizeof l1, " ADAM0 %s │ %5.1f giri/s │ porta %s │ intenzione %s %.2f │ abituazione %s │ quiete %4.1f s │ umore %s ",
-                     val(s, iBAT) > 0.3 ? "♥" : "♡", dt_medio > 0 ? 1 / dt_medio : 0, s[iATT] >= 0.5 ? "aperta" : "CHIUSA",
-                     a, val(s, iINT), b, val(s, iQUI), c);
-            snprintf(l2, sizeof l2, " t %.1f s │ in coda %d lettere%s │ voce: %s │ senso %.2f │ /aiuto  /evento x  /senso x  /racconto  /dormi",
-                     t_sim, in_coda(&m), m.attesa ? " · evento in attesa" : "", parla ? "parla" : "tace", m.senso);
-            tui_barra(T.H - 2, l1);
-            tui_barra(T.H - 1, l2);
-            tui_prompt();
+            char a[64], vivo[256], resto[1024];
+            barretta(a, sizeof a, val(s, iINT), 6);
+            snprintf(vivo, sizeof vivo, " %s %s%s%s ", val(s, iBAT) > 0.3 ? T.g->cuore_on : T.g->cuore_off,
+                     s[iATT] >= 0.5 ? "in ascolto" : "concentrato", parla ? " · parla" : "",
+                     m.attesa ? " · evento in attesa" : "");
+            snprintf(resto, sizeof resto,
+                     " %.1f giri/s  intenzione %s %.2f  abituazione %.2f  quiete %.0f s  umore %.2f  senso %.2f  t %.0f s ",
+                     dt_medio > 0 ? 1 / dt_medio : 0, a, val(s, iINT), val(s, iABI), val(s, iQUI), val(s, iUMO), m.senso, t_sim);
+            componi_barra(vivo, resto);
+            /* le lettere che devono ancora entrare */
+            size_t k = 0;
+            for (int q = m.testa; q != m.fondo && k + 2 < sizeof T.coda; q = (q + 1) % CODA) {
+                int nr = m.coda[q];
+                char c = nr == X.iSPAZIO ? ' ' : nr == X.iINVIO ? 0 : r.nome[nr][4];
+                if (c) T.coda[k++] = c;
+            }
+            T.coda[k] = 0;
+            if (k == 0 && in_coda(&m)) snprintf(T.coda, sizeof T.coda, "(fine messaggio)");
+            tui_pannello();
         }
         int stampa_ora = m.stampa_stato || (!T.on && !traccia && stampa > 0 && t_sim >= t_stampa);
         if (stampa_ora) {
@@ -978,7 +1248,10 @@ int main(int argc, char **argv)
     }
 
     /* sonno */
-    if (lfrase) scrivi(2, frase);
+    if (lfrase) {
+        if (T.on) voce_fine();
+        else scrivi(2, frase);
+    }
     char cartella[4096];
     snprintf(cartella, sizeof cartella, "%s", f_stato);
     char *barra = strrchr(cartella, '/');
