@@ -157,14 +157,18 @@ produce un racconto troncabile, poi la rete tace.
 
 `python3 experiments/exp07_sine_clock.py` · studio: [docs/studio-invarianza-clock.md](docs/studio-invarianza-clock.md)
 
-Applicazione **perpetua**. Due generatori girano sullo stesso clock:
+Applicazione **perpetua**. Tre generatori girano sullo stesso clock:
 
 - **ingenuo**: ruota di un angolo fisso a ogni giro. È a 2 Hz solo alla velocità per cui è
   tarato (20 giri/s): a 10 giri/s va a 1 Hz, a 50 giri/s a 5 Hz;
 - **con tempo**: rete 3-326-3. Un cronometro riscrive a ogni giro il neurone DT con il tempo
   reale trascorso (input **continuo**). La rete accumula una fase `φ + 2·DT` e ne legge il
   seno. Resta a **2,00 Hz** da 5 a 200 giri/s, anche con il periodo del clock che varia del
-  ±30%. L'errore massimo, 1,2·10⁻³, viene solo dall'interpolazione del seno.
+  ±30%. L'errore massimo, 1,2·10⁻³, viene solo dall'interpolazione del seno;
+- **senza memoria**: rete 2-3900-2, un riflesso puro. Il cronometro le scrive il tempo
+  **assoluto** T e la rete calcola il seno dal solo input del giro. È esatta quanto la rete
+  con memoria, ma copre solo 30 s (circa 130 neuroni al secondo) e poi tace. La memoria non
+  è sparita: è passata al cronometro, che somma i DT per dare T.
 
 Sotto i 4 giri/s (limite di Nyquist) i campioni sono ancora esatti, ma chi li guarda vede
 un'onda alias. Il clock limita ciò che si osserva, non la correttezza della rete. Lo studio

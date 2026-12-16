@@ -55,8 +55,8 @@ const EXPERIMENTS = [
     desc: "Digita una cifra. La luce si accende rossa se la cifra era tra gli ultimi 3 input, gialla se tra gli ultimi 10, verde altrimenti, e poi sfuma un livello per giro. L'input scrive solo la cifra: il registro dei numeri è memoria latente.",
     tca: { cut: "stato", n: 124, I: 11, O: 13, IO: 0, label: "l'input scrive X e F" }, build: benchNumbers },
   { id: "07", name: "Sinusoide a 2 Hz indipendente dal clock", time: "perpetua", mem: true,
-    desc: "Due generatori girano sullo stesso clock. Quello con il tempo riceve a ogni giro il tempo reale trascorso (DT) e accumula una fase: resta a 2 Hz qualunque sia la velocità del clock, con meno campioni se il clock è lento. Quello ingenuo conta solo i giri: è a 2 Hz solo a 20 giri/s. Muovi la velocità del clock.",
-    tca: { cut: "stato (rete con tempo)", n: 3, I: 1, O: 1, IO: 0, Ic: 1, label: "DT riscritto a ogni giro" }, build: benchSine },
+    desc: "Tre generatori sullo stesso clock. Con memoria: riceve il tempo trascorso DT e lo accumula in una fase. Senza memoria: riceve il tempo assoluto T e calcola il seno solo da quello, ma copre solo 30 s. Ingenuo: conta i giri, è a 2 Hz solo a 20 giri/s. Muovi la velocità del clock.",
+    tca: { cut: "stato (rete con memoria)", n: 3, I: 1, O: 1, IO: 0, Ic: 1, label: "memoria effettiva: solo φ (33%)" }, build: benchSine },
 ];
 
 // ------------------------------------------------------------------ teoria della mente: badge e barra
@@ -387,56 +387,63 @@ function benchNumbers(exp, root, ctx) {
 
 // ------------------------------------------------------------------ banco 07: sinusoide e clock
 function benchSine(exp, root, ctx) {
-  const B = makeBench(root, 640);
+  const B = makeBench(root, 760);
   const log = makeMonitor(root);
   const WINDOW = 3; // secondi mostrati dall'oscilloscopio
-  const S = { phase: null, naive: null, last: null, t: 0, pts: [], f: 2, design: 20, lastRate: null };
+  const S = { phase: null, naive: null, reflex: null, last: null, t: 0, pts: [], f: 2, design: 20, tMax: 30 };
 
   const clock = clockComponent(B, 16, 16, { onTick: tick, rate: 12, autostart: true, max: 60 });
 
   const dtEl = el("div", { class: "clock-t", text: "— ms" });
-  const rateEl = el("div", { class: "muted num" });
-  B.comp({ x: 16, y: 250, w: 230, kind: "input", cls: "k-input", title: "Cronometro",
-    pins: [{ id: "chrono.in", side: "top", at: 0.5 }, { id: "chrono.out", side: "right", at: 0.5, label: "DT" }] },
-    el("div", { class: "muted", text: "misura il tempo reale tra due giri e lo scrive in DT" }), dtEl, rateEl);
+  const tEl = el("div", { class: "muted num" });
+  B.comp({ x: 16, y: 260, w: 230, kind: "input", cls: "k-input", title: "Cronometro",
+    pins: [{ id: "chrono.in", side: "top", at: 0.5 }, { id: "chrono.dt", side: "right", at: 0.35, label: "DT" }, { id: "chrono.t", side: "right", at: 0.75, label: "T" }] },
+    el("div", { class: "muted", text: "misura il tempo reale: scrive DT (dall'ultimo giro) e T (dall'accensione) a ogni giro" }),
+    dtEl, tEl, el("button", { text: "Azzera il tempo", style: "margin-top:6px", onclick: () => reset() }));
 
-  const netT = netComponent(B, 320, 16, 300, `con tempo · 3 → ${"…"} → 3`, [
-    { id: "nt.dt", side: "left", at: 0.3, label: "DT" },
-    { id: "nt.out", side: "right", at: 0.5, label: "SIN" },
-  ]);
-  const netN = netComponent(B, 320, 360, 300, "ingenua · 2 → 2", [
-    { id: "nn.tick", side: "left", at: 0.4, label: "tick" },
-    { id: "nn.out", side: "right", at: 0.5, label: "Y" },
-  ]);
+  const netT = netComponent(B, 320, 16, 300, "con memoria · 3 → 326 → 3", [
+    { id: "nt.dt", side: "left", at: 0.4, label: "DT" }, { id: "nt.out", side: "right", at: 0.5, label: "SIN" }]);
+  const netR = netComponent(B, 320, 270, 300, "senza memoria · 2 → 3900 → 2", [
+    { id: "nr.t", side: "left", at: 0.4, label: "T" }, { id: "nr.out", side: "right", at: 0.5, label: "SIN" }]);
+  const netN = netComponent(B, 320, 520, 300, "ingenua · 2 → 2", [
+    { id: "nn.tick", side: "left", at: 0.4, label: "tick" }, { id: "nn.out", side: "right", at: 0.5, label: "Y" }]);
   netN.setRegions([
     { name: "X", size: 1, role: "l", note: "seconda coordinata della rotazione" },
-    { name: "Y", size: 1, role: "v", note: "uscita letta" },
-  ]);
+    { name: "Y", size: 1, role: "v", note: "uscita letta" }]);
   netN.extra.append(el("div", { class: "muted", style: "margin-top:6px", text: "ruota di 36° a ogni giro: tarata per 20 giri/s, non sa quanto tempo passa" }));
+  const horizon = el("div", { class: "muted", style: "margin-top:6px" });
+  netR.extra.append(horizon);
 
   const scopeSvg = svgEl("svg", { viewBox: "0 0 1000 420", role: "img", "aria-label": "Oscilloscopio in tempo reale" });
   const readout = el("div", { class: "facts" });
+  const legendBox = el("div", { class: "legend" });
+  [["con memoria", "var(--series-1)", "none", 3], ["senza memoria", "var(--series-4)", "10 6", 3], ["ingenua", "var(--series-2)", "none", 3], ["ideale sin(2π·2·t)", "var(--text-secondary)", "none", 1.5]]
+    .forEach(([n, c, d, w]) => { const k = svgEl("svg", { width: 22, height: 10 }); k.append(svgEl("line", { x1: 1, y1: 5, x2: 21, y2: 5, stroke: c, "stroke-width": w + 0.5, "stroke-dasharray": d })); legendBox.append(el("span", { class: "key" }, k, el("span", { text: n }))); });
   B.comp({ x: 690, y: 16, w: 510, kind: "strumento", cls: "k-tool", title: "Oscilloscopio in tempo reale",
-    pins: [{ id: "sc.a", side: "left", at: 0.3 }, { id: "sc.b", side: "left", at: 0.7 }] },
-    readout, legend(["con tempo (SIN)", "ingenua (Y)", "ideale sin(2π·2·t)"], [false, false, true]), el("div", { class: "chart" }, scopeSvg));
+    pins: [{ id: "sc.a", side: "left", at: 0.25 }, { id: "sc.r", side: "left", at: 0.5 }, { id: "sc.b", side: "left", at: 0.75 }] },
+    readout, legendBox, el("div", { class: "chart" }, scopeSvg));
 
   B.wire("clock.tick", "chrono.in", "clock");
-  const wDt = B.wire("chrono.out", "nt.dt", "data");
+  const wDt = B.wire("chrono.dt", "nt.dt", "data");
+  const wT = B.wire("chrono.t", "nr.t", "data");
   const wClkN = B.wire("clock.tick", "nn.tick", "clock");
-  const wA = B.wire("nt.out", "sc.a", "out");
-  const wB = B.wire("nn.out", "sc.b", "out");
-  clock.onRun = (on) => { wClkN.set(on); wDt.set(on); wA.set(on); wB.set(on); };
+  const outs = [B.wire("nt.out", "sc.a", "out"), B.wire("nr.out", "sc.r", "out"), B.wire("nn.out", "sc.b", "out")];
+  clock.onRun = (on) => { wClkN.set(on); wDt.set(on); wT.set(on); outs.forEach((w) => w.set(on)); if (!on) S.prev = null; };
 
-  function drawNetT(r) {
+  function drawNets(r) {
     netT.setRegions([
-      { name: "DT", size: 1, role: "s", note: "tempo reale dall'ultimo giro, riscritto a ogni giro", value: r ? `${(1000 * r.dt_used).toFixed(0)} ms` : null },
-      { name: "φ", size: 1, role: "l", note: "fase accumulata, in giri d'onda", value: r ? r.phi.toFixed(3) : null },
-      { name: "SIN", size: 1, role: "v", note: "uscita letta", value: r ? r.sin.toFixed(3) : null },
-    ]);
+      { name: "DT", size: 1, role: "s", note: "tempo dall'ultimo giro, riscritto a ogni giro", value: r ? `${(1000 * r.dt_used).toFixed(0)} ms` : null },
+      { name: "φ", size: 1, role: "l", note: "fase accumulata: la memoria che integra il tempo", value: r ? r.phi.toFixed(3) : null },
+      { name: "SIN", size: 1, role: "v", note: "uscita letta (non rientra nel calcolo)", value: r ? r.sin.toFixed(3) : null }]);
+    netR.setRegions([
+      { name: "T", size: 1, role: "s", note: "tempo assoluto, riscritto a ogni giro", value: r ? `${S.t.toFixed(2)} s` : null },
+      { name: "SIN", size: 1, role: "v", note: "uscita letta (non rientra nel calcolo)", value: r ? r.y_reflex.toFixed(3) : null }]);
+    const left = S.tMax - S.t;
+    horizon.textContent = left > 0 ? `orizzonte: copre ${S.tMax} s, restano ${left.toFixed(1)} s` : `oltre l'orizzonte di ${S.tMax} s: la rete tace. Azzera il tempo per ricominciare.`;
   }
 
   function freqOf(key) {
-    const p = S.pts;
+    const p = S.pts.filter((q) => q.t > S.t - 2 * WINDOW);
     const ups = [];
     for (let i = 1; i < p.length; i++) if (p[i - 1][key] < 0 && p[i][key] >= 0) {
       const a = p[i - 1], b = p[i];
@@ -447,7 +454,7 @@ function benchSine(exp, root, ctx) {
 
   function drawScope() {
     const W = 1000, H = 420, m = { l: 56, r: 12, t: 14, b: 34 };
-    const t1 = S.t, t0 = Math.max(0, t1 - WINDOW);
+    const t1 = Math.max(S.t, WINDOW), t0 = t1 - WINDOW;
     const x = (t) => m.l + ((t - t0) / WINDOW) * (W - m.l - m.r);
     const y = (v) => m.t + ((1 - v) / 2) * (H - m.t - m.b);
     scopeSvg.replaceChildren();
@@ -462,19 +469,19 @@ function benchSine(exp, root, ctx) {
     }
     scopeSvg.append(ax);
     const ideal = [];
-    for (let i = 0; i <= 300; i++) { const t = t0 + (i / 300) * (t1 - t0); ideal.push(`${i ? "L" : "M"}${x(t).toFixed(1)},${y(Math.sin(2 * Math.PI * S.f * t)).toFixed(1)}`); }
-    scopeSvg.append(svgEl("path", { d: ideal.join(""), fill: "none", stroke: "var(--series-3)", "stroke-width": 2, "stroke-dasharray": "7 6", opacity: 0.8 }));
+    for (let i = 0; i <= 300; i++) { const t = t0 + (i / 300) * WINDOW; ideal.push(`${i ? "L" : "M"}${x(t).toFixed(1)},${y(Math.sin(2 * Math.PI * S.f * t)).toFixed(1)}`); }
+    scopeSvg.append(svgEl("path", { d: ideal.join(""), fill: "none", stroke: "var(--text-secondary)", "stroke-width": 1.5, opacity: 0.8 }));
     const vis = S.pts.filter((p) => p.t >= t0);
-    for (const [key, si] of [["n", 2], ["s", 1]]) {
+    for (const [key, color, dash] of [["n", "var(--series-2)", "none"], ["s", "var(--series-1)", "none"], ["r", "var(--series-4)", "10 6"]]) {
       if (!vis.length) continue;
-      scopeSvg.append(svgEl("path", { d: vis.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`).join(""), fill: "none", stroke: `var(--series-${si})`, "stroke-width": 3, "stroke-linejoin": "round" }));
-      if (vis.length < 120) for (const p of vis) scopeSvg.append(svgEl("circle", { cx: x(p.t), cy: y(p[key]), r: 6, fill: `var(--series-${si})`, stroke: "var(--surface-1)", "stroke-width": 2 }));
+      scopeSvg.append(svgEl("path", { d: vis.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`).join(""), fill: "none", stroke: color, "stroke-width": 3, "stroke-linejoin": "round", "stroke-dasharray": dash }));
+      if (vis.length < 120) for (const p of vis) scopeSvg.append(svgEl("circle", { cx: x(p.t), cy: y(p[key]), r: key === "r" ? 4 : 6, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }));
     }
     const rate = S.last ? 1 / S.last : 0;
-    const fT = freqOf("s"), fN = freqOf("n");
+    const f = (v) => (v ? `${v.toFixed(2)} Hz` : "—");
     readout.replaceChildren(
       ...[["clock reale", rate ? `${rate.toFixed(1)} giri/s` : "—"], ["campioni per ciclo", rate ? (rate / S.f).toFixed(1) : "—"],
-        ["frequenza con tempo", fT ? `${fT.toFixed(2)} Hz` : "—"], ["frequenza ingenua", fN ? `${fN.toFixed(2)} Hz` : "—"]]
+        ["con memoria", f(freqOf("s"))], ["senza memoria", f(freqOf("r"))], ["ingenua", f(freqOf("n"))]]
         .map(([k, v]) => el("div", { class: "fact" }, el("div", { class: "v", text: v }), el("div", { class: "k", text: k }))));
   }
 
@@ -482,24 +489,36 @@ function benchSine(exp, root, ctx) {
     const now = performance.now() / 1000;
     const dt = S.prev == null ? 1 / Number(clock.speed.value) : now - S.prev;
     S.prev = now;
-    const r = await api("/api/exp07/step", { phase: S.phase, naive: S.naive, dt });
-    S.phase = r.phase; S.naive = r.naive; S.t += r.dt_used; S.last = r.dt_used;
-    S.pts.push({ t: S.t, s: r.sin, n: r.y_naive });
+    const r = await api("/api/exp07/step", { phase: S.phase, naive: S.naive, reflex: S.reflex, dt, t: S.t + Math.min(dt, 2) });
+    const wasInside = S.t < S.tMax;
+    S.phase = r.phase; S.naive = r.naive; S.reflex = r.reflex; S.t += r.dt_used; S.last = r.dt_used;
+    S.pts.push({ t: S.t, s: r.sin, n: r.y_naive, r: r.y_reflex });
     while (S.pts.length && S.pts[0].t < S.t - 2 * WINDOW) S.pts.shift();
-    dtEl.textContent = `${(1000 * r.dt_used).toFixed(0)} ms`;
-    rateEl.textContent = `clock effettivo ${(1 / r.dt_used).toFixed(1)} giri/s`;
-    drawNetT(r);
-    netT.setStat(r.hidden_active, r.hidden_total, "ReLU della fase e del seno");
+    dtEl.textContent = `DT ${(1000 * r.dt_used).toFixed(0)} ms`;
+    tEl.textContent = `T ${S.t.toFixed(2)} s · clock ${(1 / r.dt_used).toFixed(1)} giri/s`;
+    drawNets(r);
+    netT.setStat(r.hidden_active, r.hidden_total, "la fase φ porta il passato");
+    netR.setStat(r.reflex_active, r.reflex_total, "ogni giro riparte da zero");
     drawScope();
+    if (wasInside && S.t >= S.tMax) log(null, `T = ${S.tMax} s: la rete senza memoria ha finito i suoi neuroni e tace. Quella con memoria continua.`, "r");
     const rr = Math.round(1 / r.dt_used);
     const band = rr < 4 ? "sotto" : rr < 8 ? "vicino" : "sopra";
     if (band !== S.band) {
       S.band = band;
       if (band === "sotto") log(null, `clock ~${rr} giri/s: sotto il limite di Nyquist (4 giri/s). I campioni sono giusti ma l'onda che vedi è un alias.`, "r");
       else if (band === "vicino") log(null, `clock ~${rr} giri/s: pochi campioni per ciclo, curva grezza ma ancora a 2 Hz.`, "w");
-      else log(null, `clock ~${rr} giri/s: curva fine. La rete con tempo resta a 2 Hz, l'ingenua va a ${(2 * rr / S.design).toFixed(1)} Hz.`, "g");
+      else log(null, `clock ~${rr} giri/s: curva fine. Con e senza memoria restano a 2 Hz, l'ingenua va a ${(2 * rr / S.design).toFixed(1)} Hz.`, "g");
     }
     return true;
+  }
+
+  async function reset() {
+    const r = await api("/api/exp07/new");
+    S.phase = r.phase; S.naive = r.naive; S.reflex = r.reflex; S.f = r.f; S.design = r.design_rate; S.tMax = r.t_max;
+    S.t = 0; S.pts = []; S.prev = null;
+    netT.setStat(0, r.n_hidden); netR.setStat(0, r.n_hidden_reflex);
+    drawNets(null); drawScope();
+    log(null, "Tempo azzerato: le tre reti ripartono da t = 0.", "i");
   }
 
   const onKey = (ev) => {
@@ -509,15 +528,10 @@ function benchSine(exp, root, ctx) {
   };
   document.addEventListener("keydown", onKey);
   ctx.cleanup.push(() => { clock.stop(); document.removeEventListener("keydown", onKey); B.destroy(); });
-  clock.onRun = ((orig) => (on) => { orig(on); if (!on) S.prev = null; })(clock.onRun);
 
-  api("/api/exp07/new").then((r) => {
-    S.phase = r.phase; S.naive = r.naive; S.f = r.f; S.design = r.design_rate;
-    netT.setStat(0, r.n_hidden);
-    drawNetT(null);
-    drawScope();
-    log(null, "Il clock gira da solo. Sposta la velocità: la curva blu resta a 2 Hz, l'arancione cambia frequenza.", "i");
-    log(null, "Il generatore con tempo riceve DT a ogni giro; quello ingenuo conta solo i giri.");
+  reset().then(() => {
+    log(null, "Con memoria: integra DT nella fase. Senza memoria: calcola il seno dal solo T, ma copre solo 30 s.");
+    log(null, "La memoria non sparisce: senza memoria la deve fare il cronometro, che somma i DT per dare T.");
   });
 }
 

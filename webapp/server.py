@@ -33,6 +33,7 @@ NET4 = e4.build_network()
 NET5 = e5.build_network()
 NET6, LABELS6 = e6.build_network()
 NET7 = e7.build_phase_network()
+NET7R = e7.build_reflex_network()
 
 
 def rng_from(body):
@@ -280,15 +281,18 @@ def api_exp06_step(body):
 # ---------------------------------------------------------------- esperimento 07
 def api_exp07_new(body):
     return {"phase": np.zeros(e7.N_STATE).tolist(), "naive": [1.0, 0.0],
-            "n_hidden": int(NET7[0].shape[0]), "f": e7.F_HZ, "design_rate": e7.DESIGN_RATE,
-            "max_dt": e7.MAX_DT}
+            "reflex": np.zeros(e7.N_REFLEX).tolist(),
+            "n_hidden": int(NET7[0].shape[0]), "n_hidden_reflex": int(NET7R[0].shape[0]),
+            "f": e7.F_HZ, "design_rate": e7.DESIGN_RATE, "max_dt": e7.MAX_DT, "t_max": e7.T_MAX}
 
 
 def api_exp07_step(body):
     dt = float(body["dt"])
     s, h = e7.phase_step(NET7, e7.write_dt(np.array(body["phase"], float), dt))
     nv = e7.naive_step(np.array(body["naive"], float))
-    return {"phase": s.tolist(), "naive": nv.tolist(), "sin": float(s[e7.iSIN]),
+    rs, rh = e7.reflex_step(NET7R, e7.write_t(np.array(body["reflex"], float), float(body["t"])))
+    return {"phase": s.tolist(), "naive": nv.tolist(), "reflex": rs.tolist(), "sin": float(s[e7.iSIN]),
+            "y_reflex": float(rs[e7.rSIN]), "reflex_active": int((rh > 0).sum()), "reflex_total": int(len(rh)),
             "phi": float(s[e7.iPHI]), "y_naive": float(nv[1]),
             "dt_used": float(min(max(dt, 0.0), e7.MAX_DT)),
             "hidden_active": int((h > 0).sum()), "hidden_total": int(len(h))}

@@ -17,7 +17,15 @@ Due generatori a confronto:
             Il tempo entra in modo ADDITIVO perché lo stato è una fase: è la condizione
             strutturale che rende la rete indipendente dal mezzo che la fa girare.
 
+  SENZA MEMORIA  stato (T, SIN). A ogni giro l'input SOVRASCRIVE T con il tempo ASSOLUTO
+            dall'accensione. La rete calcola SIN = sin(2π·f·T) dal solo input del giro:
+            è un riflesso puro (nessun neurone porta informazione da un giro all'altro).
+            Prezzo: per ridurre T a una fase servono percettroni a soglia in numero
+            proporzionale al tempo da coprire. Oltre l'orizzonte T_MAX la rete tace (SIN = 0).
+            La memoria non è sparita: si è spostata nel mondo, nel cronometro che somma i DT.
+
 Rete CON TEMPO: strato di taglio n = 3 (DT scritto, φ memoria latente, SIN letto).
+Rete SENZA MEMORIA: strato di taglio n = 2 (T scritto, SIN letto).
 """
 import argparse
 
@@ -73,6 +81,47 @@ def write_dt(s, dt):
     return s
 
 
+# ---------------------------------------------------------------- senza memoria (riflesso)
+T_MAX = 30.0          # orizzonte coperto dalla rete senza memoria, in secondi
+rT, rSIN = 0, 1
+N_REFLEX = 2
+
+
+def build_reflex_network():
+    rows, bias, kinds, outs = [], [], [], []
+    z = np.zeros(N_REFLEX)
+    z[rT] = F_HZ                                                 # z = f·T, in cicli
+    n_cycles = int(np.ceil(F_HZ * T_MAX))
+    grid = np.arange(0, NODES_PER_CYCLE + 1) / NODES_PER_CYCLE  # un solo ciclo [0, 1]
+    vals = np.sin(2 * np.pi * grid)
+    slopes = np.append(np.diff(vals) / np.diff(grid), 0.0)       # piatta oltre 1
+    # frac(z) = z − Σ_k step(z − k): non si può fare in un solo strato insieme al seno,
+    # quindi ogni ciclo k ha la sua copia dell'interpolazione, accesa solo in [k, k+1).
+    for k in range(n_cycles):
+        prev = 0.0
+        for c, sl in zip(grid, slopes):
+            rows.append(z.copy()); bias.append(-(k + c)); kinds.append("relu"); outs.append(sl - prev)
+            prev = sl
+    W1, b1 = np.array(rows), np.array(bias)
+    W2 = np.zeros((N_REFLEX, len(rows)))
+    W2[rSIN] = outs
+    return W1, b1, np.array(kinds), W2, np.zeros(N_REFLEX)
+
+
+def reflex_step(net, s):
+    W1, b1, kinds, W2, b2 = net
+    h = np.maximum(W1 @ s + b1, 0.0)
+    s2 = W2 @ h + b2
+    s2[rT] = 0.0   # T verrà riscritto dal prossimo input: nessuna memoria
+    return s2, h
+
+
+def write_t(s, t):
+    s = s.copy()
+    s[rT] = float(max(t, 0.0))
+    return s
+
+
 # ---------------------------------------------------------------- ingenuo
 DESIGN_RATE = 20.0
 THETA = 2 * np.pi * F_HZ / DESIGN_RATE
@@ -86,6 +135,9 @@ def naive_step(s):
 # ---------------------------------------------------------------- misure
 def simulate(rate, seconds, jitter, rng):
     net = build_phase_network()
+    rnet = build_reflex_network()
+    rs = np.zeros(N_REFLEX)
+    rys = []
     s = np.zeros(N_STATE)
     nv = np.array([1.0, 0.0])
     t, ts, ys, ns, rad = 0.0, [], [], [], []
@@ -94,8 +146,10 @@ def simulate(rate, seconds, jitter, rng):
         t += dt
         s, _ = phase_step(net, write_dt(s, dt))
         nv = naive_step(nv)
+        rs, _ = reflex_step(rnet, write_t(rs, t))
+        rys.append(rs[rSIN])
         ts.append(t); ys.append(s[iSIN]); ns.append(nv[1]); rad.append(np.hypot(*nv))
-    return np.array(ts), np.array(ys), np.array(ns), np.array(rad)
+    return np.array(ts), np.array(ys), np.array(ns), np.array(rad), np.array(rys)
 
 
 def crossing_freq(ts, y):
@@ -115,17 +169,26 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     W1 = build_phase_network()[0]
-    print(f"rete CON TEMPO: {N_STATE}-{W1.shape[0]}-{N_STATE} · rete INGENUA: rotazione fissa tarata a {DESIGN_RATE:.0f} giri/s")
+    R1 = build_reflex_network()[0]
+    print(f"CON TEMPO 3-{W1.shape[0]}-3 (memoria: la fase) · SENZA MEMORIA 2-{R1.shape[0]}-2 "
+          f"(orizzonte {T_MAX:.0f} s) · INGENUA tarata a {DESIGN_RATE:.0f} giri/s")
     print(f"{a.seconds:.0f} s simulati, jitter del clock ±{100 * a.jitter:.0f}%\n")
-    print(" clock    campioni  | CON TEMPO: errore max  freq.    | INGENUO: freq.   deriva")
-    print(" giri/s   per ciclo |            vs sin(4πt)  misurata  |          misurata  ampiezza")
+    print(" clock    campioni | CON TEMPO          | SENZA MEMORIA                  | INGENUA")
+    print(" giri/s   per ciclo| errore    freq.    | errore    freq.    errore dopo  | freq.")
+    print("                   |                    | (t<30 s)           l'orizzonte  |")
     for rate in [1.0, 3.0, 5.0, 10.0, 20.0, 50.0, 200.0]:
-        ts, ys, ns, rad = simulate(rate, a.seconds, a.jitter, rng)
-        err = np.abs(ys - np.sin(2 * np.pi * F_HZ * ts)).max()
-        print(f" {rate:6.1f}   {rate / F_HZ:7.1f}   |   {err:.1e}          {crossing_freq(ts, ys):5.2f} Hz  |"
-              f"   {crossing_freq(ts, ns):6.2f} Hz   {np.abs(rad - 1).max():.0e}")
-    print("\nSotto 4 giri/s (2 campioni per ciclo, limite di Nyquist) i campioni della rete CON TEMPO")
-    print("sono ancora esatti, ma chi li guarda vede una frequenza sbagliata (aliasing).")
+        ts, ys, ns, rad, rys = simulate(rate, a.seconds, a.jitter, rng)
+        ref = np.sin(2 * np.pi * F_HZ * ts)
+        inside = ts < T_MAX
+        err = np.abs(ys - ref).max()
+        rerr = np.abs(rys - ref)[inside].max()
+        rafter = np.abs(rys - ref)[~inside].max() if (~inside).any() else float("nan")
+        print(f" {rate:6.1f}   {rate / F_HZ:7.1f}  | {err:.1e}  {crossing_freq(ts, ys):5.2f} Hz | "
+              f"{rerr:.1e}  {crossing_freq(ts[inside], rys[inside]):5.2f} Hz   {rafter:8.2f}     | "
+              f"{crossing_freq(ts, ns):6.2f} Hz")
+    print("\nSotto 4 giri/s (2 campioni per ciclo, limite di Nyquist) i campioni sono ancora esatti,")
+    print("ma chi li guarda vede una frequenza sbagliata (aliasing).")
+    print(f"Oltre {T_MAX:.0f} s la rete senza memoria tace: i suoi neuroni coprono solo quell'orizzonte.")
 
 
 if __name__ == "__main__":

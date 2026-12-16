@@ -8,7 +8,8 @@ Una rete chiusa conta **giri**, non secondi. Il giro però lo fa un mezzo fisico
 un simulatore, un circuito, un clock. Se il mezzo accelera o rallenta, una rete che conta
 solo i giri cambia il suo comportamento *nel tempo reale*.
 
-Il generatore ingenuo dell'esperimento 07 lo mostra. Ruota di 36° a ogni giro ed è tarato
+Il generatore ingenuo dell'esperimento 07 lo mostra. Nello stesso esperimento ci sono anche
+un generatore **con memoria** (sezione 2) e uno **senza memoria** (sezione 3.6). Ruota di 36° a ogni giro ed è tarato
 per 20 giri/s:
 
 | clock (giri/s) | 1 | 3 | 5 | 10 | 20 | 50 | 200 |
@@ -117,6 +118,35 @@ rete sbagliata: la rende poco osservabile.
 - **Ritardo.** Tra la misura di DT e l'uscita passa il tempo di calcolo. Una rete che
   conosce il proprio ritardo medio può compensarlo sommando alla fase un anticipo fisso: è
   una forma di predizione. Non è ancora stato provato.
+
+### 3.6 Il generatore senza memoria: dove finisce la memoria
+
+Il terzo generatore è un riflesso puro. A ogni giro il cronometro riscrive il neurone T con
+il **tempo assoluto** dall'accensione, e la rete calcola `SIN = sin(2π·2·T)` dal solo input
+di quel giro. Nessun neurone porta informazione al giro successivo: la memoria effettiva è
+zero (proposizione P8).
+
+| | con memoria (DT + fase) | senza memoria (T assoluto) |
+|---|---|---|
+| neuroni nascosti | 326 | 3900 |
+| errore, entro 30 s | 1,2·10⁻³ | 1,2·10⁻³ |
+| frequenza da 10 a 200 giri/s | 2,00 Hz | 2,00 Hz |
+| dopo 30 s | continua | **tace** (errore fino a 1) |
+| quanto tempo copre | illimitato | 30 s, circa 130 neuroni al secondo |
+
+Funziona, ma a due condizioni che mostrano dove è finita la memoria:
+
+1. **La memoria si è spostata nel mondo.** T non arriva dal nulla: il cronometro somma i DT,
+   cioè fa lui l'integrazione che nell'altro generatore fa la fase φ. Togliere la memoria
+   dalla rete significa chiedere a chi scrive l'input di averne una.
+2. **Il costo cresce con l'orizzonte.** Con un solo strato nascosto di ReLU, una funzione che
+   oscilla per N cicli richiede almeno un tratto lineare per ogni pezzo di ogni ciclo,
+   quindi un numero di neuroni proporzionale al tempo coperto. La rete con memoria comprime
+   tutta la storia in un solo numero, la fase, e copre un tempo illimitato con 326 neuroni.
+
+In questo esperimento **la memoria è compressione del passato**. Senza memoria la rete deve
+avere un pezzo di sé per ogni istante che può incontrare. Con la memoria le basta un pezzo
+per ogni punto dell'onda.
 
 ## 4. Implicazioni per la teoria della mente
 
