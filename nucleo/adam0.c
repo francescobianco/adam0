@@ -29,6 +29,7 @@
  */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <glob.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -389,11 +390,6 @@ static void componi(Pannello *P)
     char b[2048];
     P->n = 0;
     if (T.vivo[0]) aggiungi(P, T.vivo);
-    if (T.coda[0]) {
-        aggiungi(P, "");
-        snprintf(b, sizeof b, "\x1b[2m  in coda: %s\x1b[0m", T.coda);
-        aggiungi(P, b);
-    }
     aggiungi(P, "");
     /* l'input, a capo ogni W-3 colonne */
     int disp = T.W - 3 > 1 ? T.W - 3 : 1;
@@ -460,8 +456,10 @@ static void dipingi(const char *righe)
     T.min_righe = min;
     int pad = min - P.n;
     if (pad > 0) {
-        memmove(P.r + pad, P.r, (size_t)P.n * sizeof P.r[0]);
-        for (int i = 0; i < pad; i++) P.r[i][0] = 0;
+        /* il riempimento va sotto la frase in corso, che resta attaccata alla conversazione */
+        int da = T.vivo[0] ? 1 : 0;
+        memmove(P.r + da + pad, P.r + da, (size_t)(P.n - da) * sizeof P.r[0]);
+        for (int i = 0; i < pad; i++) P.r[da + i][0] = 0;
         P.n += pad;
         P.cur_riga += pad;
     }
@@ -515,6 +513,11 @@ static void tui_pannello(void)
     else dipingi(NULL);
 }
 
+/* La frase che la voce sta dicendo, e le righe di log arrivate nel frattempo: aspettano
+ * la fine della frase, così non si infilano tra l'intestazione "voce" e il suo testo. */
+static struct { char riga[512]; int attiva; } V;
+static char rinviati[16384];
+
 /* Una riga di conversazione: "ora corsia messaggio", a capo sotto il messaggio. */
 static const char *colore_corsia(const char *c)
 {
@@ -557,41 +560,46 @@ static void tui_evento(const char *corsia, const char *msg, const char *stile_ms
         prima = 0;
     } while (*p && k + 64 < sizeof out);
     out[k] = 0;
+    if (V.attiva) {
+        if (strlen(rinviati) + strlen(out) + 1 < sizeof rinviati) strcat(rinviati, out);
+        tui_pannello();
+        return;
+    }
     dipingi(out);
 }
 
-/* La voce scorre come in opencola: la riga in corso è già quella definitiva (ora, corsia,
- * testo) e quando è piena o la frase finisce resta nel flusso così com'è stata scritta. */
-static struct { char ora[16]; char riga[512]; int prima, attiva; } V;
+/* La voce scorre come in opencola: una riga di log "ora voce" e sotto, a capo, il testo che
+ * arriva lettera per lettera. Quando una riga è piena, o la frase finisce, resta nel flusso
+ * così com'è stata scritta. */
 
 static void voce_formatta(void)
 {
-    if (V.prima)
-        snprintf(T.vivo, sizeof T.vivo, "\x1b[2m%s\x1b[0m %svoce\x1b[0m \x1b[36m%s\x1b[0m", V.ora,
-                 colore_corsia("voce"), V.riga);
-    else
-        snprintf(T.vivo, sizeof T.vivo, "%14s\x1b[36m%s\x1b[0m", "", V.riga);
+    snprintf(T.vivo, sizeof T.vivo, "\x1b[36m%s\x1b[0m", V.riga);
 }
 
 static void voce_lettera(char c)
 {
     if (!V.attiva) {
+        char ora[16], intest[128];
         time_t t = time(NULL);
-        strftime(V.ora, sizeof V.ora, "%H:%M:%S", localtime(&t));
+        strftime(ora, sizeof ora, "%H:%M:%S", localtime(&t));
+        snprintf(intest, sizeof intest, "\x1b[2m%s\x1b[0m %svoce\x1b[0m\n", ora, colore_corsia("voce"));
         V.riga[0] = 0;
-        V.prima = V.attiva = 1;
+        V.attiva = 1;
+        dipingi(intest);
     }
     size_t l = strlen(V.riga);
+    if (c == ' ' && l == 0) return; /* una riga nuova non comincia con uno spazio */
     if (l + 1 < sizeof V.riga) {
         V.riga[l] = c;
         V.riga[l + 1] = 0;
     }
     int W, H;
     dimensioni(&W, &H);
-    if (14 + (int)strlen(V.riga) > W - 1) {
+    if ((int)strlen(V.riga) > W - 1) {
         /* riga piena: resta com'è fino all'ultimo spazio, il resto continua sotto */
         char *sp = strrchr(V.riga, ' ');
-        char resto[1024] = "";
+        char resto[512] = "";
         if (sp && sp != V.riga) {
             snprintf(resto, sizeof resto, "%s", sp + 1);
             *sp = 0;
@@ -605,7 +613,6 @@ static void voce_lettera(char c)
         T.vivo[0] = 0;
         dipingi(riga);
         snprintf(V.riga, sizeof V.riga, "%s", resto);
-        V.prima = 0;
     }
     voce_formatta();
 }
@@ -614,10 +621,12 @@ static void voce_fine(void)
 {
     if (!V.attiva) return;
     voce_formatta();
-    char riga[2048];
+    static char riga[20480];
     snprintf(riga, sizeof riga, "%s\n", T.vivo);
     T.vivo[0] = 0;
     V.attiva = 0;
+    if (strlen(riga) + strlen(rinviati) + 1 < sizeof riga) strcat(riga, rinviati);
+    rinviati[0] = 0;
     dipingi(riga);
 }
 
@@ -673,6 +682,89 @@ static void componi_barra(const char *vivo, const char *resto)
              "\x1b[1;97m\x1b[48;2;92;46;168m%s\x1b[0m\x1b[48;2;30;90;60m\x1b[97m%s\x1b[0m"
              "\x1b[48;2;45;55;65m\x1b[38;2;190;200;210m%s%*s\x1b[0m",
              logo, v, r, pad > 0 ? pad : 0, "");
+}
+
+/* ------------------------------------------------------------------ il corpo
+ *
+ * Il carico della macchina su cui Adam0 gira, come ingressi continui CPU, RAM, GPU (0..1).
+ * Leggerlo non deve pesare: si campiona una volta ogni "periodo" secondi (1 s), leggendo
+ * pochi byte da file del kernel, e a ogni giro si riscrive l'ultimo valore letto.
+ *   CPU  1 − Δinattivo/Δtotale da /proc/stat
+ *   RAM  1 − MemAvailable/MemTotal da /proc/meminfo
+ *   GPU  AMD: gpu_busy_percent; Intel i915: 1 − Δrc6_residency/Δt; Intel xe: idle_residency.
+ *        NVIDIA non espone il carico senza lanciare programmi esterni: lì GPU resta assente.
+ */
+typedef struct {
+    int iCPU, iRAM, iGPU;
+    double cpu, ram, gpu;
+    int gpu_tipo;                  /* 0 assente, 1 percentuale, 2 tempo d'inattività in ms */
+    char gpu_file[512];
+    unsigned long long tot, idle;  /* ultimo campione della CPU */
+    double gpu_idle_ms, gpu_t;     /* ultimo campione della GPU */
+    double periodo, prossimo;
+    int finto;                     /* valori imposti con /corpo */
+} Corpo;
+
+static Corpo CORPO;
+
+static int leggi_file(const char *percorso, char *buf, size_t cap)
+{
+    int fd = open(percorso, O_RDONLY);
+    if (fd < 0) return 0;
+    ssize_t k = read(fd, buf, cap - 1);
+    close(fd);
+    if (k <= 0) return 0;
+    buf[k] = 0;
+    return 1;
+}
+
+static void corpo_avvia(Corpo *c, double periodo)
+{
+    glob_t g;
+    c->periodo = periodo;
+    c->gpu_tipo = 0;
+    const char *modelli[][2] = {
+        {"/sys/class/drm/card*/device/gpu_busy_percent", "1"},
+        {"/sys/class/drm/card*/gt/gt0/rc6_residency_ms", "2"},
+        {"/sys/class/drm/card*/device/tile0/gt0/gtidle/idle_residency_ms", "2"}};
+    for (size_t k = 0; k < 3 && !c->gpu_tipo; k++)
+        if (glob(modelli[k][0], 0, NULL, &g) == 0) {
+            if (g.gl_pathc > 0) {
+                snprintf(c->gpu_file, sizeof c->gpu_file, "%s", g.gl_pathv[0]);
+                c->gpu_tipo = modelli[k][1][0] - '0';
+            }
+            globfree(&g);
+        }
+}
+
+static void corpo_leggi(Corpo *c, double ora)
+{
+    char b[4096];
+    if (leggi_file("/proc/stat", b, sizeof b)) {
+        unsigned long long v[10] = {0}, tot = 0;
+        sscanf(b, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        for (int i = 0; i < 8; i++) tot += v[i];
+        unsigned long long idle = v[3] + v[4];
+        if (c->tot && tot > c->tot) c->cpu = 1.0 - (double)(idle - c->idle) / (double)(tot - c->tot);
+        c->tot = tot;
+        c->idle = idle;
+    }
+    if (leggi_file("/proc/meminfo", b, sizeof b)) {
+        char *t = strstr(b, "MemTotal:"), *a = strstr(b, "MemAvailable:");
+        double tot = t ? atof(t + 9) : 0, disp = a ? atof(a + 13) : 0;
+        if (tot > 0) c->ram = 1.0 - disp / tot;
+    }
+    if (c->gpu_tipo && leggi_file(c->gpu_file, b, sizeof b)) {
+        double x = atof(b);
+        if (c->gpu_tipo == 1) c->gpu = x / 100.0;
+        else {
+            if (c->gpu_t > 0 && ora > c->gpu_t) c->gpu = 1.0 - (x - c->gpu_idle_ms) / ((ora - c->gpu_t) * 1000.0);
+            c->gpu_idle_ms = x;
+            c->gpu_t = ora;
+        }
+    }
+    c->cpu = c->cpu < 0 ? 0 : c->cpu > 1 ? 1 : c->cpu;
+    c->gpu = c->gpu < 0 ? 0 : c->gpu > 1 ? 1 : c->gpu;
 }
 
 /* ------------------------------------------------------------------ il mondo */
@@ -832,6 +924,27 @@ static void comando(Mondo *m, char *riga)
         if (k != 2) { racconta(3, "uso: /senso <0..1>"); return; }
         m->senso = taglia01(x);
         racconta(3, "mondo: SENSO = %.2f, riscritto a ogni giro", m->senso);
+    } else if (!strcmp(parola, "corpo")) {
+        double c = NAN, r = NAN, g = NAN;
+        int n = sscanf(riga, "%*s %lf %lf %lf", &c, &r, &g);
+        if (strstr(riga, "vero")) {
+            CORPO.finto = 0;
+            CORPO.prossimo = 0;
+            racconta(3, "corpo: torna a sentire la macchina vera");
+        } else if (n >= 1) {
+            CORPO.finto = 1;
+            CORPO.cpu = taglia01(c);
+            if (n >= 2) CORPO.ram = taglia01(r);
+            if (n >= 3) CORPO.gpu = taglia01(g);
+            racconta(3, "corpo imposto: cpu %.2f · ram %.2f · gpu %.2f (/corpo vero per tornare alla macchina)",
+                     CORPO.cpu, CORPO.ram, CORPO.gpu);
+        } else {
+            char g[32];
+            if (CORPO.gpu_tipo || CORPO.finto) snprintf(g, sizeof g, "%.2f", CORPO.gpu);
+            else snprintf(g, sizeof g, "assente");
+            racconta(3, "corpo: cpu %.2f · ram %.2f · gpu %s%s · campionato ogni %.1f s%s", CORPO.cpu, CORPO.ram, g,
+                     CORPO.finto ? " (imposto)" : "", CORPO.periodo, CORPO.gpu_tipo ? "" : " · gpu: nessun contatore leggibile");
+        }
     } else if (!strcmp(parola, "stato")) {
         m->stampa_stato = 1;
     } else if (!strcmp(parola, "racconto")) {
@@ -841,8 +954,8 @@ static void comando(Mondo *m, char *riga)
         fermati = 1;
     } else if (!strcmp(parola, "aiuto") || !strcmp(parola, "?")) {
         racconta(3, "scrivi una frase e premi invio: entra una lettera per giro, se l'attenzione è aperta");
-        racconta(3, "parole che conosce: ciao · chi sei · come stai · grazie · zitto");
-        racconta(3, "comandi: /evento [0..1] · /senso <0..1> · /stato · /racconto · /dormi");
+        racconta(3, "parole che conosce: ciao · chi sei · come stai · grazie · zitto · macchina");
+        racconta(3, "comandi: /evento [0..1] · /senso <0..1> · /corpo [cpu ram gpu | vero] · /stato · /racconto · /dormi");
     } else {
         racconta(3, "comando sconosciuto: /%s (scrivi /aiuto)", riga);
     }
@@ -961,6 +1074,7 @@ static void aiuto(void)
          "  --semplice         niente interfaccia: righe di testo (automatico se non è un terminale)\n"
          "  --ascii            interfaccia con soli caratteri ASCII (automatico nei terminali JetBrains)\n"
          "  --stampa X         in modalità semplice, righe di stato al secondo (predefinito 0)\n"
+         "  --sensi X          campiona CPU, RAM e GPU ogni X secondi (predefinito 1; 0 = mai)\n"
          "  --porta FIFO       accetta messaggi e comandi anche da una FIFO (la crea se manca)\n"
          "  --uscite FILE      riscrive le uscite continue in un file, due volte al secondo\n"
          "  --copione FILE     righe da eseguire a giri stabiliti: \"<giro> <messaggio o /comando>\"\n"
@@ -971,6 +1085,7 @@ static void aiuto(void)
          "scrivi una frase per parlargli; le righe che iniziano con / sono comandi:\n"
          "  /evento [x]  un evento d'intensità x in (0,1]: entra se l'ATTENZIONE è aperta\n"
          "  /senso x     il valore che il mondo riscrive a ogni giro in SENSO\n"
+         "  /corpo c r g impone CPU, RAM, GPU (0..1); /corpo vero torna alla macchina\n"
          "  /stato       stampa i neuroni del nucleo\n"
          "  /racconto    accende o spegne il racconto delle regole\n"
          "  /dormi       salva la memoria ed esce (anche Ctrl-C o Ctrl-D)");
@@ -993,7 +1108,7 @@ int main(int argc, char **argv)
 {
     const char *f_pesi = "pesi/adam0.pesi", *f_stato = "stato/adam0.stato", *f_porta = NULL;
     const char *f_uscite = NULL, *f_copione = NULL;
-    double hz = 20, stampa = 0, dt_sim = 0;
+    double hz = 20, stampa = 0, dt_sim = 0, sensi = 1.0;
     long giri_max = -1;
     int rinasci = 0, semplice = 0, ascii = 0;
 
@@ -1006,6 +1121,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--hz")) hz = atof(VAL());
         else if (!strcmp(a, "--semplice")) semplice = 1;
         else if (!strcmp(a, "--ascii")) ascii = 1;
+        else if (!strcmp(a, "--sensi")) sensi = atof(VAL());
         else if (!strcmp(a, "--stampa")) stampa = atof(VAL());
         else if (!strcmp(a, "--porta")) f_porta = VAL();
         else if (!strcmp(a, "--uscite")) f_uscite = VAL();
@@ -1025,6 +1141,10 @@ int main(int argc, char **argv)
     const int iF = trova(&r, "F", R_DEM, 1), iEV = trova(&r, "EVENTO", R_DEM, 1);
     const int iATT = trova(&r, "ATTENZIONE", R_OUT, 1);
     prepara_testo(&r);
+    CORPO.iCPU = trova(&r, "CPU", R_CONT, 0);
+    CORPO.iRAM = trova(&r, "RAM", R_CONT, 0);
+    CORPO.iGPU = trova(&r, "GPU", R_CONT, 0);
+    corpo_avvia(&CORPO, sensi);
     const int iINT = cerca(&r, "INTENZIONE"), iABI = cerca(&r, "ABITUAZIONE"), iQUI = cerca(&r, "QUIETE");
     const int iUMO = cerca(&r, "UMORE"), iBAT = cerca(&r, "BATTITO");
 
@@ -1112,6 +1232,17 @@ int main(int argc, char **argv)
         /* 3. ingressi continui */
         s[iDT] = dt;
         s[iSENSO] = m.senso;
+        /* il corpo: in tempo simulato resta a 0 (o a quanto imposto), così le prove sono ripetibili */
+        if (dt_sim <= 0 && !CORPO.finto && CORPO.periodo > 0) {
+            double ora = adesso();
+            if (ora >= CORPO.prossimo) {
+                corpo_leggi(&CORPO, ora);
+                CORPO.prossimo = ora + CORPO.periodo;
+            }
+        }
+        if (CORPO.iCPU >= 0) s[CORPO.iCPU] = CORPO.cpu;
+        if (CORPO.iRAM >= 0) s[CORPO.iRAM] = CORPO.ram;
+        if (CORPO.iGPU >= 0) s[CORPO.iGPU] = CORPO.gpu;
 
         /* 4. ingressi a richiesta, attraverso la maschera dell'attenzione */
         int aperta = s[iATT] >= 0.5;
@@ -1176,24 +1307,30 @@ int main(int argc, char **argv)
         /* 8. uscite continue: traccia, barra di stato, righe, file */
         if (traccia) stampa_traccia(&r, 'T', giro, s);
         if (T.on) {
-            char a[64], vivo[256], resto[1024];
-            barretta(a, sizeof a, val(s, iINT), 6);
-            snprintf(vivo, sizeof vivo, " %s %s%s%s ", val(s, iBAT) > 0.3 ? T.g->cuore_on : T.g->cuore_off,
-                     s[iATT] >= 0.5 ? "in ascolto" : "concentrato", parla ? " · parla" : "",
-                     m.attesa ? " · evento in attesa" : "");
-            snprintf(resto, sizeof resto,
-                     " %.1f giri/s  intenzione %s %.2f  abituazione %.2f  quiete %.0f s  umore %.2f  senso %.2f  t %.0f s ",
-                     dt_medio > 0 ? 1 / dt_medio : 0, a, val(s, iINT), val(s, iABI), val(s, iQUI), val(s, iUMO), m.senso, t_sim);
-            componi_barra(vivo, resto);
-            /* le lettere che devono ancora entrare */
+            /* le lettere del messaggio che devono ancora entrare: nella barra, che non si muove */
             size_t k = 0;
             for (int q = m.testa; q != m.fondo && k + 2 < sizeof T.coda; q = (q + 1) % CODA) {
                 int nr = m.coda[q];
-                char c = nr == X.iSPAZIO ? ' ' : nr == X.iINVIO ? 0 : r.nome[nr][4];
-                if (c) T.coda[k++] = c;
+                char ch = nr == X.iSPAZIO ? ' ' : nr == X.iINVIO ? 0 : r.nome[nr][4];
+                if (ch) T.coda[k++] = ch;
             }
             T.coda[k] = 0;
-            if (k == 0 && in_coda(&m)) snprintf(T.coda, sizeof T.coda, "(fine messaggio)");
+            while (k > 0 && T.coda[k - 1] == ' ') T.coda[--k] = 0;
+            char entra[96] = "";
+            if (k > 24) snprintf(entra, sizeof entra, " · ascolta «%.21s…»", T.coda);
+            else if (k > 0) snprintf(entra, sizeof entra, " · ascolta «%s»", T.coda);
+            char a[64], vivo[256], resto[1024], gpu[16];
+            barretta(a, sizeof a, val(s, iINT), 6);
+            if (CORPO.gpu_tipo || CORPO.finto) snprintf(gpu, sizeof gpu, "%.0f%%", 100 * CORPO.gpu);
+            else snprintf(gpu, sizeof gpu, "-");
+            snprintf(vivo, sizeof vivo, " %s %s%s%s%s ", val(s, iBAT) > 0.3 ? T.g->cuore_on : T.g->cuore_off,
+                     s[iATT] >= 0.5 ? "in ascolto" : "concentrato", entra, parla ? " · parla" : "",
+                     m.attesa ? " · evento in attesa" : "");
+            snprintf(resto, sizeof resto,
+                     " %.1f giri/s  intenzione %s %.2f  abituazione %.2f  quiete %.0f s  umore %.2f  │  cpu %.0f%%  ram %.0f%%  gpu %s%s  senso %.2f  t %.0f s ",
+                     dt_medio > 0 ? 1 / dt_medio : 0, a, val(s, iINT), val(s, iABI), val(s, iQUI), val(s, iUMO),
+                     100 * CORPO.cpu, 100 * CORPO.ram, gpu, CORPO.finto ? " (imposto)" : "", m.senso, t_sim);
+            componi_barra(vivo, resto);
             tui_pannello();
         }
         int stampa_ora = m.stampa_stato || (!T.on && !traccia && stampa > 0 && t_sim >= t_stampa);

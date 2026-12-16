@@ -174,11 +174,13 @@ registro visibile e il monitor seriale che racconta cosa decide.
 ## 8. Il processo: `nucleo/`
 
 Il perimetro del nucleo esiste già come processo vivo, in C, e ci si può parlare. La rete è
-750-1862-750 e ha tutti gli organi, più un orecchio e una voce:
+869-2091-869 e ha tutti gli organi, più un orecchio, una voce e un corpo:
 
 | Neuroni | Ruolo | Organo |
 |---|---|---|
 | DT, SENSO | ingressi continui | cronometro e mondo, riscritti a ogni giro |
+| CPU, RAM, GPU | ingressi continui | **il corpo**: il carico della macchina su cui gira, da 0 a 1 |
+| FATICA, STRETTA | memoria latente | soglie con isteresi sul corpo: CPU oltre 0,85, RAM oltre 0,9 |
 | F, EVENTO | ingressi a richiesta | la porta degli eventi (`/evento`) |
 | FT, CAR_a…CAR_z, CAR_spazio, CAR_invio | ingressi a richiesta | **l'orecchio**: il messaggio entra una lettera per giro |
 | FASE | memoria latente | ritmo interno a 1 Hz reale |
@@ -200,6 +202,24 @@ succede?" per un evento nuovo, "mi annoio." quando prende l'iniziativa. Le frasi
 interrompono: una richiesta aspetta che la voce sia libera, con un ordine di priorità.
 **Non capisce niente**: ogni risposta è una regola, e lo si vede nel racconto.
 
+**Il corpo.** Il processo legge il carico della macchina e lo scrive a ogni giro in CPU, RAM
+e GPU, come input continui. Per non pesare campiona una volta al secondo (`--sensi`),
+leggendo pochi byte da file del kernel: `/proc/stat`, `/proc/meminfo` e il contatore della
+GPU. Per AMD è `gpu_busy_percent`; per Intel è il tempo d'inattività, `rc6_residency_ms`
+con il driver i915 e `idle_residency_ms` con il driver xe. Tra un campione e l'altro
+riscrive l'ultimo valore. Dal vivo il processo usa circa lo 0,3% di una CPU e 3 MB di
+memoria. NVIDIA non espone il carico senza lanciare programmi esterni: lì la GPU resta
+assente. La rete:
+- risponde a "macchina" secondo la CPU: "la macchina corre, la sento calda.", "la
+  macchina lavora.", "la macchina riposa.";
+- dice da sola "sto faticando." quando la CPU supera 0,85, e "la memoria scarseggia."
+  quando la RAM supera 0,9. Ogni soglia è un solo neurone con isteresi, che si spegne
+  solo sotto 0,7 e 0,85, così non ripete la frase quando il carico oscilla intorno alla
+  soglia.
+
+Con `/corpo 0.9 0.4 0` i valori si impongono a mano; `/corpo vero` torna alla macchina. In
+tempo simulato il corpo resta a 0, così le prove sono ripetibili.
+
 ```
 make adam0          # nasce o si risveglia, e vive finché non lo fermi
 make adam0-prova    # verifica tutto
@@ -207,15 +227,16 @@ make adam0-prova    # verifica tutto
 
 Su un terminale si apre un'interfaccia fatta come quella di opencola. Dal basso verso l'alto:
 - **barra di stato**, l'ultima riga: logo, parte viva (battito, in ascolto o concentrato,
-  se parla, eventi in attesa), poi velocità, intenzione, abituazione, quiete, umore, senso;
+  le lettere del messaggio che stanno ancora entrando, se parla, eventi in attesa), poi
+  velocità, intenzione, abituazione, quiete, umore, cpu, ram, gpu, senso;
 - **input** `> `, sopra la barra, separato da una riga vuota. Quello che scrivi entra come
   messaggio, una lettera per giro, solo se l'attenzione è aperta. Le righe che iniziano con
-  `/` sono comandi: `/evento 0.7`, `/senso 0.8`, `/stato`, `/racconto`, `/dormi`. Ctrl-C
+  `/` sono comandi: `/evento 0.7`, `/senso 0.8`, `/corpo`, `/stato`, `/racconto`, `/dormi`. Ctrl-C
   lo fa dormire;
-- **lettere in coda**: il messaggio che sta ancora entrando, che si accorcia giro dopo giro;
-- **frase in corso**: quello che Adam0 sta dicendo, lettera per lettera. È già la riga
-  definitiva della conversazione: quando è piena o la frase finisce resta nel flusso così
-  com'è stata scritta, come il testo che arriva in opencola;
+- **frase in corso**: quello che Adam0 sta dicendo, lettera per lettera. Sta sotto una riga
+  di log `ora voce`, a capo, come il testo che arriva in opencola. Quando una riga è piena,
+  o la frase finisce, resta nel flusso così com'è stata scritta. Le righe di log arrivate
+  mentre parla aspettano la fine della frase, per non spezzarla;
 - **conversazione**, sopra: righe `ora corsia messaggio` con le corsie `tu`, `voce`, `rete`
   (le regole che si accendono), `wait`, `info`. Scorre nel flusso normale del terminale e
   resta nella cronologia.
@@ -239,10 +260,10 @@ Da un altro terminale: `echo "ciao" > nucleo/stato/porta`.
   che progetta pesi deve solo produrre un file in questo formato.
 - `nucleo/prova.py` verifica il nucleo contro le regole scritte in chiaro (errore 4,5·10⁻¹⁴),
   i comportamenti, il battito a 5, 20 e 100 giri/s, dodici risposte della conversazione
-  (anche a 8 e 50 giri/s), sonno e risveglio.
+  (anche a 8 e 50 giri/s), le risposte e le reazioni al corpo, sonno e risveglio.
 
 **Limiti noti del perimetro**
-- è un automa che parla: cinque parole, frasi fisse, eco dell'ultima parola di al massimo 8
+- è un automa che parla: sei parole, frasi fisse, eco dell'ultima parola di al massimo 8
   lettere;
 - sotto i 12 giri/s la voce dice al massimo una lettera per giro, quindi parla più lenta;
 - un evento o un messaggio ancora in coda quando il nucleo si addormenta va perso;

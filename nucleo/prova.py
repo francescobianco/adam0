@@ -7,7 +7,8 @@
 3. Controlla i comportamenti: abituazione, concentrazione con la porta chiusa, senso che
    riapre l'attenzione, iniziativa, battito a 1 Hz reale con qualunque clock.
 4. Controlla la conversazione: cosa risponde l'automa che parla a ogni messaggio.
-5. Sonno e risveglio con la memoria.
+5. Il corpo: risposte e reazioni spontanee al carico della macchina.
+6. Sonno e risveglio con la memoria.
 """
 import subprocess
 import sys
@@ -46,6 +47,26 @@ DIALOGO = """
 700 /evento 0.6
 800 mela pera
 """
+CORPO = """
+20 /corpo 0.5 0.4 0
+30 macchina
+120 /corpo 0.1 0.4
+130 come va la macchina
+220 /corpo 0.95 0.4
+300 macchina
+400 /corpo 0.2 0.95
+500 /corpo 0.2 0.5
+600 /corpo 0.2 0.95
+"""
+ATTESE_CORPO = [
+    "la macchina lavora.",
+    "la macchina riposa.",
+    "sto faticando.",
+    "la macchina corre, la sento calda.",
+    "la memoria scarseggia.",
+    "la memoria scarseggia.",
+]
+
 ATTESE = [
     "ciao! sono adam0.",
     "tranquillo, un po' annoiato.",
@@ -172,7 +193,20 @@ def main():
             d2 = frasi(r2)[:6]
             verifica(d2 == ATTESE[:6], f"a {hz} giri/s dice le stesse frasi")
 
-        print("5. sonno e risveglio")
+        print("5. il corpo: CPU, RAM e GPU come ingressi continui (valori imposti con /corpo)")
+        cop = tmp / "corpo.txt"
+        cop.write_text(CORPO)
+        nomi, S, T, racconto = esegui(dt, 650, cop, tmp / "k.stato")
+        dette = [f for f in frasi(racconto) if f != "mi annoio."]
+        for i, attesa in enumerate(ATTESE_CORPO):
+            detta = dette[i] if i < len(dette) else "(niente)"
+            verifica(detta == attesa, f"«{attesa}»" + ("" if detta == attesa else f" — detto invece: «{detta}»"))
+        verifica(sum("fine: memoria stretta" in r for r in racconto) == 1,
+                 "isteresi: la memoria stretta si spegne quando la RAM scende sotto 0,85 e si riaccende sopra 0,9")
+        e5 = errore_regole(nomi, S, T)
+        verifica(e5 < 1e-9, f"il nucleo segue le regole anche con il corpo (errore {e5:.1e})")
+
+        print("6. sonno e risveglio")
         st = tmp / "c.stato"
         cop = tmp / "dialogo.txt"
         nomi, _, T1, _ = esegui(dt, 500, cop, st)

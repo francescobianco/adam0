@@ -192,16 +192,19 @@ riscritti a ogni giro, da quelli **a richiesta**, scritti solo quando arriva un 
 In `nucleo/` c'è Adam0 come processo vivo, in C, e ci si può parlare. Il programma carica
 una rete chiusa da un file di pesi in testo e la fa girare per sempre sul clock reale:
 
-- a ogni giro scrive gli **ingressi continui**: il tempo trascorso e un senso del mondo;
+- a ogni giro scrive gli **ingressi continui**: il tempo trascorso, un senso del mondo e il
+  **corpo**, cioè il carico di CPU, RAM e GPU della macchina, campionato una volta al
+  secondo per non pesare;
 - scrive gli **ingressi a richiesta** solo se l'**attenzione**, un'uscita della rete stessa,
   tiene aperta la porta. Sono gli eventi e i messaggi che scrivi, una lettera per giro;
 - legge le **uscite continue**: azione, battito, umore e una **voce**, una lettera alla
   volta a 12 lettere al secondo reali.
 
 Sul terminale apre un'interfaccia: la conversazione in alto, la barra di stato in fondo, il
-prompt sotto. La rete, 750-1862-750, è un **automa che parla**. Riconosce poche parole e
+prompt sopra la barra. La rete, 869-2091-869, è un **automa che parla**. Riconosce poche parole e
 risponde con frasi scritte nei pesi. Se non capisce ripete l'ultima parola come domanda, e
-parla anche da sé quando si concentra, si riapre o si annoia. Quando lo si ferma si
+parla anche da sé quando si concentra, si riapre, si annoia o sente la macchina sotto
+sforzo. Quando lo si ferma si
 addormenta salvando la memoria, e al riavvio si risveglia da lì. Ogni regola e ogni
 risposta sono verificate dalla prova.
 

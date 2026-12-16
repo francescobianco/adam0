@@ -6,7 +6,8 @@ una regola leggibile, scritta qui per ragionamento.
 
 ORGANI DEL NUCLEO (come nella versione precedente)
 
-  ingressi continui    DT (tempo reale dall'ultimo giro), SENSO (valore del mondo)
+  ingressi continui    DT (tempo reale dall'ultimo giro), SENSO (valore del mondo),
+                       CPU, RAM, GPU (il corpo: carico della macchina su cui gira, da 0 a 1)
   ingressi a richiesta F, EVENTO (eventi puntuali, /evento)
   memoria latente      FASE (ritmo a 1 Hz reale), ABITUAZIONE, QUIETE, NOVITA
   memoria visibile     INTENZIONE
@@ -45,6 +46,9 @@ LA VOCE: un nastro di frasi scritto nei pesi, letto a 12 lettere al secondo real
     chi (sei)                  -> "una rete chiusa che gira per sempre."
     grazie                     -> "prego."
     (come) stai                -> secondo l'UMORE: tutto preso / sto bene / tranquillo
+    macchina                   -> secondo la CPU: corre / lavora / riposa
+    la CPU supera 0,85         -> "sto faticando." (FATICA resta accesa finché non scende sotto 0,7)
+    la RAM supera 0,9          -> "la memoria scarseggia." (STRETTA fino a sotto 0,85)
     zitto                      -> INTENZIONE = 1: si concentra e chiude la porta
     nessuna parola conosciuta  -> "non capisco: <ultima parola>?"
     ... e la stessa di prima   -> "me l'hai detto prima."
@@ -73,6 +77,9 @@ VOCE_HZ = 12.0      # lettere al secondo reali
 SPECIALI = {" ": "spazio", ".": "punto", ",": "virgola", "!": "esclamativo", "?": "domanda",
             ":": "duepunti", "'": "apostrofo"}
 UMORE_ALTO, UMORE_BASSO = 0.6, 0.2
+CPU_ALTA, CPU_BASSA = 0.7, 0.3                 # bande della risposta a "macchina"
+FATICA_SU, FATICA_GIU = 0.85, 0.7             # isteresi: si accende sopra, si spegne sotto
+STRETTA_SU, STRETTA_GIU = 0.9, 0.85
 
 # Frasi in ordine di priorità: la prima in attesa parla per prima.
 FRASI = [
@@ -81,6 +88,11 @@ FRASI = [
     ("stai_alto", "sono tutto preso, ma ci sono."),
     ("stai_medio", "sto bene, grazie."),
     ("stai_basso", "tranquillo, un po' annoiato."),
+    ("fatica", "sto faticando."),
+    ("memoria", "la memoria scarseggia."),
+    ("mac_alto", "la macchina corre, la sento calda."),
+    ("mac_medio", "la macchina lavora."),
+    ("mac_basso", "la macchina riposa."),
     ("ciao", "ciao! sono adam0."),
     ("chi", "una rete chiusa che gira per sempre."),
     ("prego", "prego."),
@@ -93,6 +105,7 @@ PAROLE = {"ciao": "ciao", "chi": "chi", "grazie": "prego"}   # parola -> frase
 
 NUCLEO = [
     ("DT", "ingresso_continuo"), ("SENSO", "ingresso_continuo"),
+    ("CPU", "ingresso_continuo"), ("RAM", "ingresso_continuo"), ("GPU", "ingresso_continuo"),
     ("F", "ingresso_a_richiesta"), ("EVENTO", "ingresso_a_richiesta"),
     ("FASE", "memoria_latente"), ("ABITUAZIONE", "memoria_latente"),
     ("QUIETE", "memoria_latente"), ("NOVITA", "memoria_latente"),
@@ -128,7 +141,7 @@ def stato():
     s += [(f"L_{p}", "memoria_latente") for p in range(LMAX + 1)]
     s += [(f"W_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
     s += [(f"ECO_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
-    s += [(n, "memoria_latente") for n in ["RICON", "PAROLA", "DIFF", "STAI", "ZITTO", "VF", "TICK"]]
+    s += [(n, "memoria_latente") for n in ["RICON", "PAROLA", "DIFF", "STAI", "ZITTO", "MACCHINA", "FATICA", "STRETTA", "VF", "TICK"]]
     s += [(f"DIRE_{k}", "memoria_latente") for k, _ in FRASI]
     celle, _ = nastro()
     s += [(f"P_{j}", "memoria_latente") for j in range(len(celle))]
@@ -228,7 +241,7 @@ def costruisci():
         ing, n = parola(w)
         u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1}, narra=1)
         richiesta(f"risponde_{w}", frase, ing, -n + 0.5)
-    for w, uscita in [("stai", "STAI"), ("zitto", "ZITTO")]:
+    for w, uscita in [("stai", "STAI"), ("zitto", "ZITTO"), ("macchina", "MACCHINA")]:
         ing, n = parola(w)
         u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1, uscita: 1}, narra=1)
     # "stai": la risposta dipende dall'UMORE. Tre soglie a scalino, risposte esclusive per differenza.
@@ -238,6 +251,18 @@ def costruisci():
     u("step", "stai_sopra_basso", somma({"STAI": M, "UMORE": 1}, attesa_stai), -M - UMORE_BASSO,
       {"DIRE_stai_medio": 1, "DIRE_stai_basso": -1})
     u("step", "stai_sempre", somma({"STAI": M}, attesa_stai), -M + 0.5, {"DIRE_stai_basso": 1})
+    # "macchina": la risposta dipende dalla CPU, con la stessa costruzione a scalini
+    attesa_mac = {"DIRE_mac_alto": -M, "DIRE_mac_medio": -M, "DIRE_mac_basso": -M}
+    u("step", "macchina_sopra_alta", somma({"MACCHINA": M, "CPU": 1}, attesa_mac), -M - CPU_ALTA,
+      {"DIRE_mac_alto": 1, "DIRE_mac_medio": -1})
+    u("step", "macchina_sopra_bassa", somma({"MACCHINA": M, "CPU": 1}, attesa_mac), -M - CPU_BASSA,
+      {"DIRE_mac_medio": 1, "DIRE_mac_basso": -1})
+    u("step", "macchina_sempre", somma({"MACCHINA": M}, attesa_mac), -M + 0.5, {"DIRE_mac_basso": 1})
+    # il corpo: soglie con isteresi in un solo neurone, e una frase quando si accendono
+    u("step", "fatica", {"CPU": 1, "FATICA": FATICA_SU - FATICA_GIU}, -FATICA_SU, {"FATICA": 1}, narra=2)
+    richiesta("dice_fatica", "fatica", {"CPU": 1, "FATICA": -M}, -FATICA_SU)
+    u("step", "memoria_stretta", {"RAM": 1, "STRETTA": STRETTA_SU - STRETTA_GIU}, -STRETTA_SU, {"STRETTA": 1}, narra=2)
+    richiesta("dice_memoria", "memoria", {"RAM": 1, "STRETTA": -M}, -STRETTA_SU)
     # fine del messaggio senza parole conosciute
     fine_ignota = {"CAR_invio": M, "RICON": -M, "PAROLA": M}
     richiesta("non_capisce", "noncapisco", somma(fine_ignota, {"DIFF": 1}), -2 * M - 0.5, narra=1)
