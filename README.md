@@ -185,7 +185,31 @@ formano quella che in Adam0 chiamiamo **teoria della mente**. Il nome è una lib
 letteraria, non una tesi sulla mente umana. La sezione 7 distingue gli input **continui**,
 riscritti a ogni giro, da quelli **a richiesta**, scritti solo quando arriva un evento.
 
+## Il nucleo cognitivo: Adam0 come processo
+
+`make adam0` · `make adam0-prova` · progetto: [ADAM0.md](ADAM0.md)
+
+In `nucleo/` c'è Adam0 come processo vivo, in C. Il programma carica una rete chiusa da un
+file di pesi in testo e la fa girare per sempre sul clock reale:
+
+- a ogni giro scrive gli **ingressi continui**: il tempo trascorso e un senso del mondo;
+- scrive gli **ingressi a richiesta**, cioè i comandi da tastiera o da una FIFO, solo se
+  l'**attenzione**, un'uscita della rete stessa, tiene aperta la porta;
+- emette le **uscite continue**: azione, battito, umore.
+
+Quando lo si ferma si addormenta salvando la memoria, e al riavvio si risveglia da lì. La
+rete attuale, 13-81-13, ha tutti gli organi del nucleo: ritmo nel tempo reale, abituazione,
+noia e iniziativa, intenzione, attenzione come maschera. Ogni regola è verificata contro un
+riferimento in chiaro.
+
 ## Da fare
 
 - Esperimento 04, versione a onda: la rete prima "pensa" in silenzio propagando un'onda
   dall'uscita, poi racconta il percorso più corto.
+- **Le reti profonde sono blocchi ripetuti?** Prendere piccole reti profonde già addestrate
+  (per esempio una ResNet o un piccolo transformer) e misurare quanto gli strati consecutivi
+  somigliano a ripetizioni dello stesso blocco, a meno delle simmetrie di permutazione. È il
+  test della tesi principale di Adam0 nella sua forma misurabile: "le reti profonde
+  addestrate sono vicine a reti chiuse con pochi blocchi ripetuti".
+- **Nucleo cognitivo v0**: la creatura nel labirinto descritta in [ADAM0.md](ADAM0.md),
+  costruita sul perimetro di `nucleo/`.

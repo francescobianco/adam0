@@ -34,3 +34,7 @@ auth.json
 __pycache__/
 *.pyc
 .idea/
+
+# Nucleo Adam0: binario e memoria del processo
+nucleo/adam0
+nucleo/stato/

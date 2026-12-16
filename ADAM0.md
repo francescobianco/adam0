@@ -1,0 +1,240 @@
+# ADAM0 · il nucleo cognitivo
+
+> Documento di progetto: un'ipotesi da costruire, non un risultato. Descrive come potrebbe
+> essere fatta una rete ad anello che funzioni come **cognizione attiva**: sempre accesa,
+> immersa nel tempo reale, capace di ricevere comandi, di ricordare e di agire da sola.
+> "Cognitivo" qui è un nome di lavoro, nello stesso spirito letterario della "teoria della
+> mente" di Adam0.
+
+---
+
+## 1. Che cos'è
+
+Un **nucleo cognitivo** è una rete chiusa ad anello, con pesi fissi, che gira **per sempre**
+su un clock ed è collegata al mondo da tre canali:
+
+```
+                    ┌──────────────────────────────────────────┐
+  input continui ──►│                                          │──► output continui
+  (sensi, tempo)    │            NUCLEO (anello)               │    (azione, voce,
+                    │                                          │     segnali)
+  input a richiesta►│   memoria latente · memoria visibile     │
+  (comandi, eventi) │   ritmi interni · programmi in corso     │
+                    └────────────────▲─────────────┬───────────┘
+                                     └── stato ────┘
+```
+
+Nei termini della teoria (`docs/teoria-configurazioni-anello.md`):
+
+- **perpetuo** come tempo d'uso: non finisce, si spegne solo da fuori;
+- dentro la vita perpetua esegue **racconti troncabili**: compiti che partono, si
+  svolgono come transitorio e finiscono in silenzio, cioè in un attrattore;
+- ha **input continui** (ι_c piccolo), **input a richiesta** (ι_d piccolo) e **molta memoria**
+  (μ_evento alto). Un nucleo che fosse quasi tutto input sarebbe un riflesso, non una
+  cognizione;
+- legge le uscite su **canali continui**: c'è sempre un valore, anche quando il valore è
+  "silenzio".
+
+## 2. Gli organi del nucleo
+
+Ogni organo è una regione dello strato di taglio. Tutti sono già stati provati, da soli,
+in un esperimento.
+
+| Organo | Ruolo TCA | Cosa fa | Da quale esperimento viene |
+|---|---|---|---|
+| **Sensi** | input continuo | lo stato del mondo vicino, riscritto a ogni giro | 07 (DT) |
+| **Cronometro** | input continuo | DT, il tempo reale dall'ultimo giro | 07 |
+| **Porta degli eventi** | input a richiesta | comandi e percezioni puntuali, più il flag "nuovo evento" | 06 (cifra + F) |
+| **Ritmo interno** | memoria latente | una o più fasi che avanzano col tempo reale: il "battito" del nucleo | 07 (fase φ) |
+| **Registro della novità** | memoria latente | cosa è successo di recente, e quanto tempo fa | 06 (registro 10×10) |
+| **Mappa e posizione** | memoria latente | dove sono e dove sono stato, ricostruiti dai propri passi | 04 (P, D) |
+| **Intenzione** | memoria visibile | il compito in corso; resta finché non si compie o non viene sostituito | 05 (CHIAVE) |
+| **Programmi** | pesi | le regole che trasformano stato e sensi in azione | 04, 05 (regole dei nascosti) |
+| **Azione** | output continuo | cosa il nucleo fa in questo giro, oppure silenzio | 04 (R) |
+| **Voce / umore** | output continuo | uno stato leggibile all'esterno: luce, colore, intensità che sfuma | 06 (luce) |
+
+Il nucleo non contiene niente di nuovo rispetto agli esperimenti. La novità è **metterli
+nello stesso anello**, in modo che si influenzino.
+
+## 3. Che cosa lo rende "attivo"
+
+Una rete che risponde solo agli input è reattiva. Il nucleo diventa attivo con quattro
+proprietà, tutte ottenibili con pesi fissi:
+
+1. **Vive nel tempo reale.** Il ritmo interno integra DT (esperimento 07): il nucleo fa le
+   cose a una velocità fissata in secondi, non in giri, qualunque sia il clock.
+2. **Ha iniziativa.** Se non arrivano eventi per un po', una regola interna avvia un
+   programma di default, per esempio "esplora". L'assenza di input diventa un'informazione.
+   È il registro della novità che lo dice: niente di nuovo da troppo tempo.
+3. **Ricorda in modo selettivo.** Gli eventi sovrascrivono solo la porta degli eventi;
+   l'intenzione e le memorie sopravvivono (esperimento 05, configurazione C1). Il nucleo
+   può ricevere un comando nuovo senza dimenticare cosa sa del mondo.
+4. **Si abitua e si sorprende.** Un evento ripetuto pesa meno di uno nuovo (esperimento 06):
+   lo stesso comando ripetuto di continuo smette di interrompere ciò che il nucleo sta
+   facendo, mentre un comando nuovo lo interrompe subito.
+
+Una quinta proprietà la propongo come ipotesi:
+
+5. **Attenzione come maschera comandata dal nucleo.** Nell'esperimento 05 la maschera di
+   scrittura la sceglieva l'utente. In un nucleo può sceglierla il nucleo stesso, con un
+   output continuo che comanda quali regioni gli eventi possono sovrascrivere. Il postulato
+   resta intatto, perché l'input continua a sovrascrivere, ma il nucleo decide **dove**. È
+   la forma più semplice di attenzione che si possa costruire in Adam0.
+
+## 4. Un giro di vita
+
+A ogni colpo di clock, in un solo passaggio dell'anello:
+
+1. i **sensi** e il **cronometro** sono già stati riscritti dal mondo (input continui);
+2. se è arrivato un **evento**, la porta degli eventi è stata riscritta e il flag è acceso;
+3. il **ritmo interno** avanza di f·DT; quando compie un giro, autorizza un passo d'azione;
+4. il **registro della novità** classifica l'evento (nuovo, recente, ripetuto) e scorre;
+5. l'**intenzione** si aggiorna: un evento nuovo e rilevante la sostituisce, uno ripetuto no,
+   l'assenza prolungata di eventi attiva l'iniziativa;
+6. i **programmi** scelgono l'azione in base a intenzione, sensi e mappa;
+7. **azione** e **voce** escono sui canali continui; la mappa e la posizione si aggiornano.
+
+Tutto è fatto da neuroni nascosti con regole leggibili, come nell'analizzatore logico del
+banco.
+
+## 5. Prototipo v0: una creatura nel labirinto
+
+Una proposta eseguibile sul banco, con i pezzi che abbiamo già.
+
+**Mondo**: il labirinto 8×8 degli esperimenti 04 e 05. La differenza è che il nucleo **non
+riceve la foto**: sente solo le pareti intorno a sé, come una creatura al buio.
+
+| Regione | Ruolo | Neuroni | Contenuto |
+|---|---|---|---|
+| DT | input continuo | 1 | tempo reale dall'ultimo giro |
+| TATTO | input continuo | 4 | muro o libero a N, E, S, O |
+| USCITA_QUI | input continuo | 1 | sono sopra l'uscita |
+| COMANDO | input a richiesta | 4 | esplora · vai all'uscita · fermati · torna all'ingresso |
+| F | input a richiesta | 1 | è arrivato un comando |
+| φ | memoria latente | 1 | ritmo del passo: 2 passi al secondo reali |
+| P | memoria latente | 64 | posizione, ricostruita sommando i propri passi |
+| D | memoria latente | 4 | direzione in cui guarda |
+| VISTE | memoria latente | 64 | celle già visitate: la mappa |
+| ABITUAZIONE | memoria latente | 12 | quante volte ogni comando è arrivato di recente |
+| INTENZIONE | memoria visibile | 4 | il compito in corso |
+| MOSSA | output continuo | 4 | il passo di questo giro, oppure silenzio |
+| UMORE | output continuo | 3 | luce: curioso, deciso, a riposo |
+
+Sono circa 167 neuroni di stato:
+- ι_c ≈ 4% (DT, tatto, uscita);
+- ι_d ≈ 3% (comando e flag);
+- μ_evento ≈ 93%, quasi tutta latente.
+
+**Comportamenti attesi**, ciascuno verificabile:
+
+- **Esplora da solo.** Senza comandi preferisce le celle libere non ancora visitate,
+  altrimenti segue il muro. La mappa VISTE si riempie.
+- **Cammina a tempo.** Fa 2 passi al secondo reali a qualunque velocità del clock, come la
+  sinusoide dell'esperimento 07.
+- **Obbedisce, ma non come un riflesso.** "Vai all'uscita" cambia l'intenzione e la tiene
+  fino all'arrivo. Un comando ripetuto dieci volte di seguito smette di interrompere.
+- **Ricorda il mondo tra un comando e l'altro.** La mappa sopravvive ai comandi: dopo
+  "torna all'ingresso", un nuovo "esplora" va verso le zone non viste invece di ripartire
+  da capo.
+- **Si riposa.** Quando ha visto tutto e non ha compiti, passa in uno stato di riposo: un
+  attrattore, il silenzio, con la luce che sfuma.
+
+**Sul banco**: componenti "mondo" (labirinto con la creatura), "tastiera dei comandi",
+"cronometro", "clock", il nucleo con le sue regioni, la luce dell'umore, la mappa VISTE come
+registro visibile e il monitor seriale che racconta cosa decide.
+
+## 6. Cosa questo nucleo non è (onestà)
+
+- **Non impara.** I pesi sono fissi e scritti per ragionamento. Ogni comportamento è stato
+  previsto da chi l'ha costruito. Nella missione di Adam0 l'apprendimento sta fuori dal
+  nucleo, negli agenti che ne progettano i pesi.
+- **Non generalizza oltre ciò che le regole coprono.** Un labirinto con anelli o un comando
+  nuovo non previsto lo mettono in difficoltà.
+- **Non è una mente.** È un automa a stati con tempo reale, memoria selettiva e iniziativa.
+  Vale la pena costruirlo perché è il più piccolo sistema in cui tutti i concetti della
+  teoria lavorano insieme. Così diventa possibile misurare cosa succede quando
+  interagiscono.
+- **Il costo cresce a mano.** Scrivere le regole a mano non scala. Il v0 serve a fissare un
+  obiettivo concreto per gli agenti: un nucleo più grande andrà progettato da loro, non da
+  noi.
+
+## 7. Domande aperte
+
+1. **Un anello o più anelli?** Organi con tempi diversi, come il ritmo veloce e l'abituazione
+   lenta, potrebbero stare in anelli separati collegati tra loro. È ancora un'unica rete
+   chiusa (esperimento 03: il taglio è arbitrario), ma più facile da progettare?
+2. **Chi comanda la maschera?** Se l'attenzione è una maschera comandata dal nucleo, cosa
+   impedisce al nucleo di "chiudersi" a ogni input?
+3. **Quanta memoria effettiva serve?** Il v0 ha il 93% di memoria strutturale. Quanta ne
+   usa davvero? È la misura della memoria effettiva rimasta da fare nella teoria.
+4. **Dove finisce il nucleo e dove inizia il mondo?** Nell'esperimento 07 la memoria del
+   tempo poteva stare nella rete o nel cronometro. Per ogni organo si può chiedere lo
+   stesso: cosa conviene tenere dentro e cosa lasciare al mondo?
+
+## 8. Il processo: `nucleo/`
+
+Il perimetro del nucleo esiste già come processo vivo, in C. È una rete 13-81-13, più
+piccola della creatura del paragrafo 5 ma con **tutti gli organi**:
+
+| Neurone | Ruolo | Organo |
+|---|---|---|
+| DT | ingresso continuo | cronometro: tempo reale dall'ultimo giro |
+| SENSO | ingresso continuo | il mondo, riscritto a ogni giro |
+| F, EVENTO | ingressi a richiesta | la porta degli eventi |
+| FASE | memoria latente | ritmo interno a 1 Hz reale |
+| ABITUAZIONE | memoria latente | registro della novità: ogni evento abitua, il tempo fa dimenticare |
+| QUIETE | memoria latente | secondi senza eventi: la noia |
+| NOVITA | memoria latente | l'ultimo evento era nuovo |
+| INTENZIONE | memoria visibile | il compito in corso: adottato da un evento nuovo, svanisce in 20 s |
+| ATTENZIONE | uscita continua | la maschera: il nucleo chiude la porta quando è concentrato |
+| AZIONE | uscita continua | un impulso a ogni battito, forte quanto l'intenzione |
+| BATTITO | uscita continua | sin(2π·t), indipendente dal clock |
+| UMORE | uscita continua | 0,7·intenzione + 0,3·senso |
+
+Ingressi continui 15%, a richiesta 15%, memoria tra i giri 85%, tra gli eventi 69%.
+
+```
+make adam0          # nasce o si risveglia, e vive finché non lo fermi
+make adam0-prova    # verifica tutto
+```
+
+Mentre vive, si scrive sulla tastiera o nella porta:
+
+```
+evento 0.7          # un comando: entra solo se l'attenzione è aperta
+senso 0.8           # il valore che il mondo riscrive a ogni giro
+stato               # tutto lo strato di taglio
+dormi               # salva la memoria ed esce (anche Ctrl-C)
+```
+
+Da un altro terminale: `echo "evento 1" > nucleo/stato/porta`.
+
+**Come è fatto**
+- `nucleo/adam0.c` è il processo. Non sa cosa fa la rete: conosce solo il contratto del
+  perimetro, cioè i nomi DT, SENSO, F, EVENTO, ATTENZIONE e i ruoli. Misura il tempo reale,
+  scrive gli ingressi continui a ogni giro e quelli a richiesta solo se l'attenzione è
+  aperta. Fa un passaggio dell'anello, emette le uscite e racconta le regole che si
+  accendono. Quando lo si ferma salva lo stato in `nucleo/stato/adam0.stato` e al riavvio
+  si risveglia da lì.
+- `nucleo/pesi/adam0.pesi` è il file dei pesi, in testo: neuroni con nome e ruolo, nascosti
+  con nome e tipo, matrici, stato di nascita. Lo genera `nucleo/genera_pesi.py`, dove ogni
+  neurone nascosto è una regola leggibile. Un agente che progetta pesi deve solo produrre
+  un file in questo formato.
+- `nucleo/prova.py` confronta il processo con le stesse regole scritte in chiaro (errore
+  4,5·10⁻¹⁴ su 2400 giri). Poi verifica abituazione, concentrazione, senso che riapre
+  l'attenzione, iniziativa, battito a 1 Hz a 5, 20 e 100 giri/s, sonno e risveglio.
+
+**Limiti noti del perimetro**
+- un evento ancora in attesa quando il nucleo si addormenta va perso;
+- il tempo passato dormendo non entra: al risveglio il primo DT è quello di un giro;
+- c'è una sola porta degli eventi e un solo senso.
+
+## 9. Percorso
+
+1. **v0 costruito a mano** sul banco, con i comportamenti del paragrafo 5 verificati da un
+   risolutore di riferimento, come per gli esperimenti 04–06.
+2. **Misure.** Memoria effettiva per organo, tempo di reazione agli eventi in secondi reali,
+   robustezza al clock.
+3. **v1 progettato da un agente.** Gli stessi comportamenti, con pesi trovati da un coding
+   agent a partire dalla specifica e dal valutatore del v0. Si confronta con il v0.
+4. **Nuovi mondi** che nessuno ha risolto a mano.
