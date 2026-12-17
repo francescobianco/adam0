@@ -123,32 +123,36 @@ def car(c):
     return "CAR_" + c
 
 
-def nastro():
+def nastro(frasi=FRASI):
     """Il nastro della voce: tutte le frasi una dopo l'altra, più il '?' che chiude l'eco."""
     celle, inizio = [], {}
-    for k, testo in FRASI + [("eco_fine", "?")]:
+    for k, testo in frasi + [("eco_fine", "?")]:
         inizio[k] = len(celle)
         for i, c in enumerate(testo):
             celle.append((k, c, i == len(testo) - 1))
     return celle, inizio
 
 
-def stato():
+def stato(profilo=None):
+    frasi = FRASI if profilo is None else profilo.frasi
+    lmax = LMAX if profilo is None else profilo.lmax
     s = list(NUCLEO)
     s += [("FT", "ingresso_a_richiesta")]
     s += [(car(c), "ingresso_a_richiesta") for c in LETTERE + "_"]  # '_' segnaposto, sostituito sotto
     s = [x for x in s if x[0] != "CAR__"] + [("CAR_spazio", "ingresso_a_richiesta"), ("CAR_invio", "ingresso_a_richiesta")]
-    s += [(f"L_{p}", "memoria_latente") for p in range(LMAX + 1)]
-    s += [(f"W_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
-    s += [(f"ECO_{p}_{c}", "memoria_latente") for p in range(LMAX) for c in LETTERE]
+    s += [(f"L_{p}", "memoria_latente") for p in range(lmax + 1)]
+    s += [(f"W_{p}_{c}", "memoria_latente") for p in range(lmax) for c in LETTERE]
+    s += [(f"ECO_{p}_{c}", "memoria_latente") for p in range(lmax) for c in LETTERE]
     s += [(n, "memoria_latente") for n in ["RICON", "PAROLA", "DIFF", "STAI", "ZITTO", "MACCHINA", "FATICA", "STRETTA", "VF", "TICK"]]
-    s += [(f"DIRE_{k}", "memoria_latente") for k, _ in FRASI]
-    celle, _ = nastro()
+    s += [(f"DIRE_{k}", "memoria_latente") for k, _ in frasi]
+    celle, _ = nastro(frasi)
     s += [(f"P_{j}", "memoria_latente") for j in range(len(celle))]
-    s += [(f"E_{p}", "memoria_latente") for p in range(LMAX)]
-    caratteri = sorted(set(LETTERE) | {c for _, t in FRASI for c in t} | {"?"})
+    s += [(f"E_{p}", "memoria_latente") for p in range(lmax)]
+    caratteri = sorted(set(LETTERE) | {c for _, t in frasi for c in t} | {"?"})
     s += [(voce(c), "uscita_continua") for c in caratteri]
     s += [("PARLA", "uscita_continua"), ("PARLANDO", "uscita_continua")]
+    if profilo is not None:
+        s += profilo.stato()
     return s
 
 
@@ -158,7 +162,10 @@ N = len(STATO)
 assert len(IDX) == N
 
 
-def costruisci():
+def costruisci(profilo=None):
+    frasi = FRASI if profilo is None else profilo.frasi
+    lmax = LMAX if profilo is None else profilo.lmax
+    idx = {nome: i for i, (nome, _) in enumerate(stato(profilo))}
     units = []
 
     def u(tipo, nome, ingressi, bias, uscite, narra=0):
@@ -174,9 +181,11 @@ def costruisci():
     TERM = {"CAR_spazio": 1, "CAR_invio": 1}
     LET = {car(c): 1 for c in LETTERE}
     TUTTI = somma(LET, TERM)
-    celle, inizio = nastro()
+    celle, inizio = nastro(frasi)
     P = lambda j: f"P_{j}"
-    BUSY = somma({P(j): 1 for j in range(len(celle))}, {f"E_{p}": 1 for p in range(LMAX)})
+    BUSY = somma({P(j): 1 for j in range(len(celle))}, {f"E_{p}": 1 for p in range(lmax)})
+    if profilo is not None:
+        BUSY = {"PARLANDO": 1}
     EMETTE = lambda c: {voce(c): 1, "PARLA": 1, "PARLANDO": 1}
 
     # ---------------------------------------------------------------- il nucleo
@@ -207,13 +216,13 @@ def costruisci():
         prec = pend[k]
 
     # ---------------------------------------------------------------- l'orecchio
-    for p in range(LMAX):
+    for p in range(lmax):
         u("step", f"conta_{p}", somma({f"L_{p}": 1}, LET), -1.5, {f"L_{p + 1}": 1})
-    u("step", "parola_piena", somma({f"L_{LMAX}": 1}, LET), -1.5, {f"L_{LMAX}": 1})
-    for p in range(LMAX + 1):
+    u("step", "parola_piena", somma({f"L_{lmax}": 1}, LET), -1.5, {f"L_{lmax}": 1})
+    for p in range(lmax + 1):
         u("step", f"conta_tieni_{p}", somma({f"L_{p}": 1}, {k: -1 for k in TUTTI}), -0.5, {f"L_{p}": 1})
     u("step", "parola_finita", TERM, -0.5, {"L_0": 1})
-    for p in range(LMAX):
+    for p in range(lmax):
         for c in LETTERE:
             w, e = f"W_{p}_{c}", f"ECO_{p}_{c}"
             u("step", f"scrivi_{p}_{c}", {f"L_{p}": 1, car(c): 1}, -1.5, {w: 1})
@@ -221,8 +230,8 @@ def costruisci():
             u("step", f"eco_copia_{p}_{c}", somma({w: 1}, TERM), -1.5, {e: 1})
             u("step", f"eco_tieni_{p}_{c}", somma({e: 2, "L_0": 1}, {k: -1 for k in TERM}), -1.5, {e: 1})
             u("step", f"uguale_{p}_{c}", somma({w: 1, e: 1, "L_0": -1}, TERM), -2.5, {"DIFF": -2})
-    W_ALL = {f"W_{p}_{c}": 1 for p in range(LMAX) for c in LETTERE}
-    E_ALL = {f"ECO_{p}_{c}": 1 for p in range(LMAX) for c in LETTERE}
+    W_ALL = {f"W_{p}_{c}": 1 for p in range(lmax) for c in LETTERE}
+    E_ALL = {f"ECO_{p}_{c}": 1 for p in range(lmax) for c in LETTERE}
     GATE_FINE = somma({k: M for k in TERM}, {"L_0": -M})
     u("relu", "lettere_parola", somma(W_ALL, GATE_FINE), -M, {"DIFF": 1})
     u("relu", "lettere_eco", somma(E_ALL, GATE_FINE), -M, {"DIFF": 1})
@@ -237,13 +246,16 @@ def costruisci():
         uscite.update(extra or {})
         u("step", nome, somma(ingressi, {f"DIRE_{chiave}": -M}), bias, uscite, narra)
 
-    for w, frase in PAROLE.items():
-        ing, n = parola(w)
-        u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1}, narra=1)
-        richiesta(f"risponde_{w}", frase, ing, -n + 0.5)
-    for w, uscita in [("stai", "STAI"), ("zitto", "ZITTO"), ("macchina", "MACCHINA")]:
-        ing, n = parola(w)
-        u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1, uscita: 1}, narra=1)
+    if profilo is not None:
+        profilo.regole(u, parola, richiesta, LET, TERM, INIZ)
+    else:
+        for w, frase in PAROLE.items():
+            ing, n = parola(w)
+            u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1}, narra=1)
+            richiesta(f"risponde_{w}", frase, ing, -n + 0.5)
+        for w, uscita in [("stai", "STAI"), ("zitto", "ZITTO"), ("macchina", "MACCHINA")]:
+            ing, n = parola(w)
+            u("step", f"sente_{w}", ing, -n + 0.5, {"RICON": 1, uscita: 1}, narra=1)
     # "stai": la risposta dipende dall'UMORE. Tre soglie a scalino, risposte esclusive per differenza.
     attesa_stai = {"DIRE_stai_alto": -M, "DIRE_stai_medio": -M, "DIRE_stai_basso": -M}
     u("step", "stai_sopra_alto", somma({"STAI": M, "UMORE": 1}, attesa_stai), -M - UMORE_ALTO,
@@ -264,20 +276,22 @@ def costruisci():
     u("step", "memoria_stretta", {"RAM": 1, "STRETTA": STRETTA_SU - STRETTA_GIU}, -STRETTA_SU, {"STRETTA": 1}, narra=2)
     richiesta("dice_memoria", "memoria", {"RAM": 1, "STRETTA": -M}, -STRETTA_SU)
     # fine del messaggio senza parole conosciute
-    fine_ignota = {"CAR_invio": M, "RICON": -M, "PAROLA": M}
-    richiesta("non_capisce", "noncapisco", somma(fine_ignota, {"DIFF": 1}), -2 * M - 0.5, narra=1)
-    richiesta("gia_sentita", "giadetto", somma(fine_ignota, {"DIFF": -1}), -2 * M + 0.5, narra=1)
+    if profilo is None:
+        fine_ignota = {"CAR_invio": M, "RICON": -M, "PAROLA": M}
+        richiesta("non_capisce", "noncapisco", somma(fine_ignota, {"DIFF": 1}), -2 * M - 0.5, narra=1)
+        richiesta("gia_sentita", "giadetto", somma(fine_ignota, {"DIFF": -1}), -2 * M + 0.5, narra=1)
     # il corpo che parla
     richiesta("dice_concentrato", "conc_on", {"INTENZIONE": 1, "SENSO": -K_SENSO, "ATTENZIONE": M}, -SOGLIA_CONC - M)
     richiesta("dice_eccomi", "conc_off", {"INTENZIONE": -1, "SENSO": K_SENSO, "ATTENZIONE": -M}, SOGLIA_CONC + 1e-9)
     richiesta("dice_cosa", "cosa", {"F": 1, "ABITUAZIONE": -1 / SOGLIA_NUOVO}, 0)
-    richiesta("dice_noia", "annoio", INIZ, -Q_NOIA)
+    if profilo is None:
+        richiesta("dice_noia", "annoio", INIZ, -Q_NOIA)
 
     # ---------------------------------------------------------------- la voce
     u("relu", "voce_fase", {"VF": 1, "DT": VOCE_HZ}, 0, {"VF": 1})
     for k in range(1, int(np.ceil(VOCE_HZ * MAX_DT)) + 1):
         u("step", f"voce_giro_{k}", {"VF": 1, "DT": VOCE_HZ}, -k, {"VF": -1, **({"TICK": 1} if k == 1 else {})})
-    chiavi = [k for k, _ in FRASI]
+    chiavi = [k for k, _ in frasi]
     for i, k in enumerate(chiavi):
         prima = {f"DIRE_{h}": 1 for h in chiavi[:i]}
         u("step", f"aspetta_{k}", somma({f"DIRE_{k}": M}, BUSY, prima), -M - 0.5, {f"DIRE_{k}": 1})
@@ -293,29 +307,31 @@ def costruisci():
                 u("step", f"eco_parte_{c2}", {P(j): 1, "TICK": 1, f"ECO_0_{c2}": 1}, -2.5,
                   somma({"E_0": 1}, EMETTE(c2)))
     jq = inizio["eco_fine"]
-    for p in range(LMAX):
+    for p in range(lmax):
         u("step", f"eco_tieni_voce_{p}", {f"E_{p}": 1, "TICK": -1}, -0.5, {f"E_{p}": 1, "PARLANDO": 1})
-        dopo = {f"ECO_{p + 1}_{c}": 1 for c in LETTERE} if p + 1 < LMAX else {}
-        for c in (LETTERE if p + 1 < LMAX else ""):
+        dopo = {f"ECO_{p + 1}_{c}": 1 for c in LETTERE} if p + 1 < lmax else {}
+        for c in (LETTERE if p + 1 < lmax else ""):
             u("step", f"eco_avanti_{p}_{c}", {f"E_{p}": 1, "TICK": 1, f"ECO_{p + 1}_{c}": 1}, -2.5,
               somma({f"E_{p + 1}": 1}, EMETTE(c)))
         u("step", f"eco_finita_{p}", somma({f"E_{p}": 1, "TICK": 1}, {k: -1 for k in dopo}), -1.5,
           somma({P(jq): 1}, EMETTE("?")))
 
+    if profilo is not None:
+        profilo.voce(u, celle, inizio, EMETTE)
     H = len(units)
-    W1, b1, W2, b2 = {}, np.zeros(H), {}, np.zeros(N)
+    W1, b1, W2, b2 = {}, np.zeros(H), {}, np.zeros(len(idx))
     for j, (_, _, _, ing, bias, usc) in enumerate(units):
         for k, w in ing.items():
             if w:
-                W1[(j, IDX[k])] = W1.get((j, IDX[k]), 0) + w
+                W1[(j, idx[k])] = W1.get((j, idx[k]), 0) + w
         b1[j] = bias
         for k, w in usc.items():
             if w:
-                W2[(IDX[k], j)] = W2.get((IDX[k], j), 0) + w
-    b2[IDX["ATTENZIONE"]] = 1.0
-    nascita = np.zeros(N)
-    nascita[IDX["ATTENZIONE"]] = 1.0
-    nascita[IDX["L_0"]] = 1.0
+                W2[(idx[k], j)] = W2.get((idx[k], j), 0) + w
+    b2[idx["ATTENZIONE"]] = 1.0
+    nascita = np.zeros(len(idx))
+    nascita[idx["ATTENZIONE"]] = 1.0
+    nascita[idx["L_0"]] = 1.0
     return units, W1, b1, W2, b2, nascita
 
 
@@ -326,13 +342,17 @@ def densa(W, righe, colonne):
     return A
 
 
-def scrivi(percorso):
-    units, W1, b1, W2, b2, nascita = costruisci()
+def scrivi(percorso, profilo=None):
+    neuroni = stato(profilo)
+    n = len(neuroni)
+    if len({k for k, _ in neuroni}) != n:
+        raise ValueError("nomi dei neuroni duplicati")
+    units, W1, b1, W2, b2, nascita = costruisci(profilo)
     H = len(units)
     g = lambda v: f"{v:.17g}"
     righe = ["# Adam0 · pesi del nucleo cognitivo. Generato da nucleo/genera_pesi.py: non modificare a mano.",
-             "ADAM0-PESI 2", "", f"STATO {N}"]
-    righe += [f"{i} {nome} {ruolo}" for i, (nome, ruolo) in enumerate(STATO)]
+             "ADAM0-PESI 2", "", f"STATO {n}"]
+    righe += [f"{i} {nome} {ruolo}" for i, (nome, ruolo) in enumerate(neuroni)]
     righe += ["", f"NASCOSTI {H}", "# indice tipo nome narra (1 = racconta quando si accende, 2 = anche quando si spegne)"]
     righe += [f"{j} {t} {nome} {narra}" for j, (t, nome, narra, *_r) in enumerate(units)]
     righe += ["", f"W1 {len(W1)}", "# nascosto ingresso peso"]
@@ -344,7 +364,7 @@ def scrivi(percorso):
     righe += ["", "NASCITA", " ".join(g(v) for v in nascita)]
     righe += ["", f"PARAMETRO max_dt {g(MAX_DT)}", "FINE", ""]
     Path(percorso).write_text("\n".join(righe))
-    return N, H, len(W1) + len(W2)
+    return n, H, len(W1) + len(W2)
 
 
 if __name__ == "__main__":

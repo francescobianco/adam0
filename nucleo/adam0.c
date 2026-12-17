@@ -9,13 +9,12 @@
  *   3. scrive gli INGRESSI CONTINUI: DT e SENSO, sempre, a ogni giro;
  *   4. scrive gli INGRESSI A RICHIESTA solo se l'ATTENZIONE, un'uscita del nucleo, tiene
  *      aperta la porta: un evento (F, EVENTO) e una lettera del messaggio (FT, CAR_x);
- *   5. fa un passaggio dell'anello: stato -> nascosti -> stato;
+ *   5. fa un passaggio dell'anello (due tick a doppio buffer nel modo sincrono);
  *   6. legge le USCITE CONTINUE: se PARLA è acceso, la lettera di VOCE_x va nella frase;
  *      quando PARLANDO si spegne, la frase è finita.
  *
- * Il processo non sa cosa fa la rete: conosce solo il contratto del perimetro, cioè i nomi
- * DT, SENSO, F, EVENTO, ATTENZIONE, FT, CAR_x, VOCE_x, PARLA, PARLANDO e i ruoli scritti
- * nel file dei pesi. Tutto il resto è dentro i pesi.
+ * Il profilo Io estende il perimetro con il PID e un filo di ritorno e calcola il
+ * registro dell'innesto nell'arco S -> H. Il dialogo è definito nei pesi.
  *
  * Su un terminale apre un'interfaccia: la conversazione scorre in alto, la barra di stato
  * resta in fondo, sotto c'è il prompt. Quello che scrivi entra come messaggio, una lettera
@@ -24,7 +23,7 @@
  * Quando lo si ferma (Ctrl-C, /dormi, SIGTERM) salva lo stato e si addormenta; al prossimo
  * avvio si risveglia con la memoria di prima.
  *
- *   cc -O2 -Wall -o adam0 adam0.c -lm
+ *   cc -O2 -Wall -o adam0 adam0.c innesto.c -lm
  *   ./adam0 --aiuto
  */
 #define _GNU_SOURCE
@@ -44,6 +43,7 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include "innesto.h"
 
 /* ------------------------------------------------------------------ utilità */
 
@@ -239,15 +239,79 @@ static int trova(const Rete *r, const char *nome, int ruolo, int obbligatorio)
     return i;
 }
 
-/* Un giro dell'anello: s -> h -> s2. */
-static void passo(const Rete *r, const double *s, double *h, double *s2)
+/* Estensione facoltativa del perimetro per l'esperimento 10. */
+typedef struct {
+    int presente, pid[10], n_pid, ritorno, sonda, ripreso, simulato, sensori, turno;
+    int innesto, campione, cpu, ram, evento, m[3], registro[3];
+    int filo, attivo, aggancia, replica;
+    Innesto *circuito;
+} Profilo;
+
+static Profilo IO;
+
+static void prepara_profilo(const Rete *r, const char *file)
 {
-    const Sparsa *A = &r->W1, *B = &r->W2;
+    IO.presente = cerca(r, "SONDA") >= 0;
+    if (!IO.presente) {
+        if (file) muori("il trapianto richiede i pesi di adam0-io");
+        return;
+    }
+    char pid[16];
+    IO.n_pid = snprintf(pid, sizeof pid, "%ld", (long)getpid());
+    if (IO.n_pid < 1 || IO.n_pid > 10) muori("PID fuori intervallo");
+    for (int i = 0; i < IO.n_pid; i++) {
+        char nome[32];
+        snprintf(nome, sizeof nome, "PID_%d_%c", i, pid[i]);
+        IO.pid[i] = trova(r, nome, R_CONT, 1);
+    }
+    IO.ritorno = trova(r, "RITORNO", R_CONT, 1);
+    IO.sonda = trova(r, "SONDA", R_OUT, 1);
+    IO.ripreso = trova(r, "RIPRESO", R_CONT, 1);
+    IO.simulato = trova(r, "SIMULATO", R_CONT, 1);
+    IO.sensori = trova(r, "SENSORI", R_CONT, 1);
+    IO.turno = trova(r, "TURNO", R_OUT, 1);
+    IO.innesto = trova(r, "INNESTO", R_CONT, 1);
+    IO.campione = trova(r, "CAMPIONE", R_LAT, 1);
+    IO.cpu = trova(r, "CPU", R_CONT, 1);
+    IO.ram = trova(r, "RAM", R_CONT, 1);
+    IO.evento = trova(r, "F", R_DEM, 1);
+    const char *nomi[] = {"MCPU", "MRAM", "MACCORDO"};
+    for (int i = 0; i < 3; i++) {
+        IO.m[i] = trova(r, nomi[i], R_LAT, 1);
+        char nome[48];
+        snprintf(nome, sizeof nome, "registro_%s", nomi[i]);
+        int j = 0;
+        while (j < r->h && strcmp(r->hnome[j], nome)) j++;
+        if (j == r->h) muori("neurone nascosto mancante %s", nome);
+        IO.registro[i] = j;
+    }
+    if (file) {
+        IO.circuito = innesto_carica(file);
+        if (!IO.circuito) muori("cache dell'innesto mancante o incompatibile '%s'", file);
+        IO.attivo = 1;
+    }
+}
+
+static void attiva(const Rete *r, const double *s, double *h)
+{
+    const Sparsa *A = &r->W1;
     for (int j = 0; j < r->h; j++) {
         double a = r->b1[j];
         for (int k = A->inizio[j]; k < A->inizio[j + 1]; k++) a += A->val[k] * s[A->col[k]];
         h[j] = r->step[j] ? (a > 0 ? 1.0 : 0.0) : (a > 0 ? a : 0.0);
     }
+    if (IO.presente) {
+        double z[3], prossimo[3];
+        for (int i = 0; i < 3; i++) z[i] = s[IO.m[i]];
+        innesto_calcola(IO.attivo ? IO.circuito : NULL, s[IO.cpu], s[IO.ram],
+                        fmax(s[IO.evento], s[IO.campione]), z, prossimo);
+        for (int i = 0; i < 3; i++) h[IO.registro[i]] = prossimo[i];
+    }
+}
+
+static void ritorna(const Rete *r, const double *h, double *s2)
+{
+    const Sparsa *B = &r->W2;
     for (int i = 0; i < r->n; i++) {
         double a = r->b2[i];
         for (int k = B->inizio[i]; k < B->inizio[i + 1]; k++) a += B->val[k] * h[B->col[k]];
@@ -255,40 +319,66 @@ static void passo(const Rete *r, const double *s, double *h, double *s2)
     }
 }
 
+/* Un tick. Le due destinazioni leggono solo la stessa coppia (s, h). */
+static void tick(const Rete *r, const double *s, const double *h, double *s2, double *h2)
+{
+    attiva(r, s, h2);
+    ritorna(r, h, s2);
+}
+
 /* ------------------------------------------------------------------ sonno e risveglio */
 
-static int carica_stato(const char *percorso, const Rete *r, double *s)
+static int carica_stato(const char *percorso, const Rete *r, double *s, double *h)
 {
     FILE *f = fopen(percorso, "r");
-    if (!f) return 0;
+    if (!f) {
+        if (errno == ENOENT) return 0;
+        muori("non riesco a leggere lo stato in '%s': %s", percorso, strerror(errno));
+    }
     char b[64];
     int ok = leggi_tok(f, b, sizeof b) && !strcmp(b, "ADAM0-STATO") && leggi_tok(f, b, sizeof b) &&
-             !strcmp(b, "1") && leggi_tok(f, b, sizeof b) && atoi(b) == r->n;
-    for (int i = 0; ok && i < r->n; i++) {
+             !strcmp(b, h ? "2" : "1") && leggi_tok(f, b, sizeof b) && atoi(b) == r->n;
+    if (h) ok = ok && leggi_tok(f, b, sizeof b) && atoi(b) == r->h;
+    for (int i = 0; ok && i < r->n + (h ? r->h : 0); i++) {
         char *fine;
         ok = leggi_tok(f, b, sizeof b);
         if (ok) {
-            s[i] = strtod(b, &fine);
-            ok = *fine == 0;
+            double v = strtod(b, &fine);
+            ok = *fine == 0 && isfinite(v);
+            if (i < r->n) s[i] = v;
+            else h[i - r->n] = v;
         }
     }
+    if (ok && (leggi_tok(f, b, sizeof b) || ferror(f))) ok = 0;
     fclose(f);
-    return ok ? 1 : -1;
+    if (!ok) muori("stato incompleto o incompatibile in '%s'. Scegli un altro --stato o usa --rinasci", percorso);
+    return 1;
 }
 
-static void salva_stato(const char *percorso, const Rete *r, const double *s)
+static void salva_stato(const char *percorso, const Rete *r, const double *s, const double *h)
 {
     char tmp[4096];
-    snprintf(tmp, sizeof tmp, "%s.tmp", percorso);
-    FILE *f = fopen(tmp, "w");
+    if (snprintf(tmp, sizeof tmp, "%s.XXXXXX", percorso) >= (int)sizeof tmp)
+        muori("percorso dello stato troppo lungo");
+    int fd = mkstemp(tmp);
+    if (fd < 0) muori("non riesco a salvare lo stato in '%s': %s", percorso, strerror(errno));
+    FILE *f = fdopen(fd, "w");
     if (!f) {
-        fprintf(stderr, "adam0: non riesco a salvare lo stato in '%s': %s\n", percorso, strerror(errno));
-        return;
+        close(fd);
+        unlink(tmp);
+        muori("non riesco a scrivere lo stato in '%s'", percorso);
     }
-    fprintf(f, "ADAM0-STATO 1 %d\n", r->n);
+    if (h) fprintf(f, "ADAM0-STATO 2 %d %d\n", r->n, r->h);
+    else fprintf(f, "ADAM0-STATO 1 %d\n", r->n);
     for (int i = 0; i < r->n; i++) fprintf(f, "%.17g # %s\n", s[i], r->nome[i]);
-    fclose(f);
-    if (rename(tmp, percorso)) fprintf(stderr, "adam0: rename fallito: %s\n", strerror(errno));
+    if (h)
+        for (int i = 0; i < r->h; i++) fprintf(f, "%.17g # H %s\n", h[i], r->hnome[i]);
+    int errore = ferror(f);
+    if (fclose(f) || errore || rename(tmp, percorso)) {
+        int causa = errno;
+        unlink(tmp);
+        muori("salvataggio fallito in '%s': %s", percorso, strerror(causa));
+    }
 }
 
 /* ------------------------------------------------------------------ l'interfaccia nel terminale
@@ -697,6 +787,7 @@ static void componi_barra(const char *vivo, const char *resto)
 typedef struct {
     int iCPU, iRAM, iGPU;
     double cpu, ram, gpu;
+    int cpu_valida, ram_valida;
     int gpu_tipo;                  /* 0 assente, 1 percentuale, 2 tempo d'inattività in ms */
     char gpu_file[512];
     unsigned long long tot, idle;  /* ultimo campione della CPU */
@@ -740,19 +831,26 @@ static void corpo_avvia(Corpo *c, double periodo)
 static void corpo_leggi(Corpo *c, double ora)
 {
     char b[4096];
+    c->cpu_valida = c->ram_valida = 0;
     if (leggi_file("/proc/stat", b, sizeof b)) {
         unsigned long long v[10] = {0}, tot = 0;
         sscanf(b, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
         for (int i = 0; i < 8; i++) tot += v[i];
         unsigned long long idle = v[3] + v[4];
-        if (c->tot && tot > c->tot) c->cpu = 1.0 - (double)(idle - c->idle) / (double)(tot - c->tot);
+        if (c->tot && tot > c->tot) {
+            c->cpu = 1.0 - (double)(idle - c->idle) / (double)(tot - c->tot);
+            c->cpu_valida = 1;
+        }
         c->tot = tot;
         c->idle = idle;
     }
     if (leggi_file("/proc/meminfo", b, sizeof b)) {
         char *t = strstr(b, "MemTotal:"), *a = strstr(b, "MemAvailable:");
         double tot = t ? atof(t + 9) : 0, disp = a ? atof(a + 13) : 0;
-        if (tot > 0) c->ram = 1.0 - disp / tot;
+        if (tot > 0 && a) {
+            c->ram = 1.0 - disp / tot;
+            c->ram_valida = 1;
+        }
     }
     if (c->gpu_tipo && leggi_file(c->gpu_file, b, sizeof b)) {
         double x = atof(b);
@@ -913,6 +1011,7 @@ static void comando(Mondo *m, char *riga)
     char parola[32] = "";
     double x = NAN;
     int k = sscanf(riga, "%31s %lf", parola, &x);
+    if (k == 2 && !isfinite(x)) { racconta(3, "il valore deve essere finito"); return; }
     if (!strcmp(parola, "evento") || !strcmp(parola, "e")) {
         double v = k == 2 ? taglia01(x) : 1.0;
         if (v <= 0) { racconta(3, "un evento d'intensità 0 non è un evento"); return; }
@@ -927,6 +1026,10 @@ static void comando(Mondo *m, char *riga)
     } else if (!strcmp(parola, "corpo")) {
         double c = NAN, r = NAN, g = NAN;
         int n = sscanf(riga, "%*s %lf %lf %lf", &c, &r, &g);
+        if ((n >= 2 && !isfinite(r)) || (n >= 3 && !isfinite(g))) {
+            racconta(3, "i carichi devono essere finiti");
+            return;
+        }
         if (strstr(riga, "vero")) {
             CORPO.finto = 0;
             CORPO.prossimo = 0;
@@ -945,6 +1048,23 @@ static void comando(Mondo *m, char *riga)
             racconta(3, "corpo: cpu %.2f · ram %.2f · gpu %s%s · campionato ogni %.1f s%s", CORPO.cpu, CORPO.ram, g,
                      CORPO.finto ? " (imposto)" : "", CORPO.periodo, CORPO.gpu_tipo ? "" : " · gpu: nessun contatore leggibile");
         }
+    } else if (IO.presente && !strcmp(parola, "ritorno")) {
+        char modo[32] = "";
+        sscanf(riga, "%*s %31s", modo);
+        if (!strcmp(modo, "diretto")) IO.filo = 0;
+        else if (!strcmp(modo, "muto")) IO.filo = 1;
+        else if (!strcmp(modo, "invertito")) IO.filo = 2;
+        else if (!strcmp(modo, "replica")) { IO.filo = 3; IO.aggancia = 1; }
+        else { racconta(3, "uso: /ritorno diretto|muto|invertito|replica"); return; }
+        racconta(3, "filo di ritorno %s", modo);
+    } else if (IO.presente && !strcmp(parola, "innesto")) {
+        char modo[32] = "";
+        sscanf(riga, "%*s %31s", modo);
+        if (!IO.circuito) { racconta(3, "nessun circuito caricato"); return; }
+        if (!strcmp(modo, "on")) IO.attivo = 1;
+        else if (!strcmp(modo, "off")) IO.attivo = 0;
+        else { racconta(3, "uso: /innesto on|off"); return; }
+        racconta(3, "innesto %s", IO.attivo ? "collegato" : "scollegato");
     } else if (!strcmp(parola, "stato")) {
         m->stampa_stato = 1;
     } else if (!strcmp(parola, "racconto")) {
@@ -954,7 +1074,12 @@ static void comando(Mondo *m, char *riga)
         fermati = 1;
     } else if (!strcmp(parola, "aiuto") || !strcmp(parola, "?")) {
         racconta(3, "scrivi una frase e premi invio: entra una lettera per giro, se l'attenzione è aperta");
-        racconta(3, "parole che conosce: ciao · chi sei · come stai · grazie · zitto · macchina");
+        if (IO.presente) {
+            racconta(3, "chi sei? · mi chiamo ... · come mi chiamo? · dimentica il mio nome · sei cosciente?");
+            racconta(3, "verifica il segnale · e ora? · sensori · ricorda il carico · com'era la cpu?");
+            racconta(3, "qual e' il tuo pid? · il primo pid? · sei lo stesso processo? · ripeti");
+            racconta(3, "fai una prova · che cosa hai scoperto? · /ritorno diretto|muto|invertito|replica · /innesto on|off");
+        } else racconta(3, "parole che conosce: ciao · chi sei · come stai · grazie · zitto · macchina");
         racconta(3, "comandi: /evento [0..1] · /senso <0..1> · /corpo [cpu ram gpu | vero] · /stato · /racconto · /dormi");
     } else {
         racconta(3, "comando sconosciuto: /%s (scrivi /aiuto)", riga);
@@ -1071,6 +1196,8 @@ static void aiuto(void)
          "  --stato FILE       dove dorme la memoria (predefinito stato/adam0.stato)\n"
          "  --rinasci          ignora la memoria salvata e riparte dalla nascita\n"
          "  --hz X             velocità del clock in giri al secondo (predefinito 20)\n"
+         "  --sincrono         due tick per giro, aggiorna S e H insieme (automatico con adam0-io)\n"
+         "  --innesto FILE     cache del circuito facoltativo per adam0-io\n"
          "  --semplice         niente interfaccia: righe di testo (automatico se non è un terminale)\n"
          "  --ascii            interfaccia con soli caratteri ASCII (automatico nei terminali JetBrains)\n"
          "  --stampa X         in modalità semplice, righe di stato al secondo (predefinito 0)\n"
@@ -1080,12 +1207,14 @@ static void aiuto(void)
          "  --copione FILE     righe da eseguire a giri stabiliti: \"<giro> <messaggio o /comando>\"\n"
          "  --dt-simulato X    non usa l'orologio: ogni giro dura X secondi, senza attese\n"
          "  --giri N           si addormenta dopo N giri\n"
-         "  --traccia          a ogni giro stampa i neuroni del nucleo prima (S) e dopo (T) il passo\n"
+         "  --traccia          stampa S prima e T dopo il giro, anche I al primo tick sincrono\n"
          "\n"
          "scrivi una frase per parlargli; le righe che iniziano con / sono comandi:\n"
          "  /evento [x]  un evento d'intensità x in (0,1]: entra se l'ATTENZIONE è aperta\n"
          "  /senso x     il valore che il mondo riscrive a ogni giro in SENSO\n"
          "  /corpo c r g impone CPU, RAM, GPU (0..1); /corpo vero torna alla macchina\n"
+         "  /ritorno diretto|muto|invertito|replica   collega la sonda di adam0-io\n"
+         "  /innesto on|off                    abilita o scollega il circuito caricato\n"
          "  /stato       stampa i neuroni del nucleo\n"
          "  /racconto    accende o spegne il racconto delle regole\n"
          "  /dormi       salva la memoria ed esce (anche Ctrl-C o Ctrl-D)");
@@ -1104,13 +1233,28 @@ static void stampa_traccia(const Rete *r, char tipo, long giro, const double *s)
 
 static double val(const double *s, int i) { return i >= 0 ? s[i] : 0; }
 
+static void scrivi_corpo(double *s, int ripreso, int simulato)
+{
+    if (CORPO.iCPU >= 0) s[CORPO.iCPU] = CORPO.cpu;
+    if (CORPO.iRAM >= 0) s[CORPO.iRAM] = CORPO.ram;
+    if (CORPO.iGPU >= 0) s[CORPO.iGPU] = CORPO.gpu;
+    if (!IO.presente) return;
+    for (int i = 0; i < IO.n_pid; i++) s[IO.pid[i]] = 1;
+    s[IO.ripreso] = ripreso;
+    s[IO.simulato] = CORPO.finto || simulato;
+    s[IO.sensori] = CORPO.finto || simulato || (CORPO.cpu_valida && CORPO.ram_valida);
+    s[IO.innesto] = IO.attivo;
+    s[IO.ritorno] = IO.filo == 1 ? 0 : IO.filo == 2 ? 1 - s[IO.sonda] :
+                    IO.filo == 3 ? IO.replica : s[IO.sonda];
+}
+
 int main(int argc, char **argv)
 {
-    const char *f_pesi = "pesi/adam0.pesi", *f_stato = "stato/adam0.stato", *f_porta = NULL;
+    const char *f_pesi = "pesi/adam0.pesi", *f_stato = NULL, *f_porta = NULL, *f_innesto = NULL;
     const char *f_uscite = NULL, *f_copione = NULL;
     double hz = 20, stampa = 0, dt_sim = 0, sensi = 1.0;
     long giri_max = -1;
-    int rinasci = 0, semplice = 0, ascii = 0;
+    int rinasci = 0, semplice = 0, ascii = 0, sincrono = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -1118,6 +1262,8 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--pesi")) f_pesi = VAL();
         else if (!strcmp(a, "--stato")) f_stato = VAL();
         else if (!strcmp(a, "--rinasci")) rinasci = 1;
+        else if (!strcmp(a, "--sincrono")) sincrono = 1;
+        else if (!strcmp(a, "--innesto")) f_innesto = VAL();
         else if (!strcmp(a, "--hz")) hz = atof(VAL());
         else if (!strcmp(a, "--semplice")) semplice = 1;
         else if (!strcmp(a, "--ascii")) ascii = 1;
@@ -1133,10 +1279,17 @@ int main(int argc, char **argv)
         else muori("opzione sconosciuta %s (prova --aiuto)", a);
 #undef VAL
     }
-    if (hz <= 0) muori("--hz deve essere positivo");
+    if (!isfinite(hz) || hz <= 0) muori("--hz deve essere positivo e finito");
+    if (!isfinite(dt_sim) || !isfinite(sensi) || !isfinite(stampa)) muori("servono tempi finiti");
 
     Rete r;
     carica_pesi(f_pesi, &r);
+    prepara_profilo(&r, f_innesto);
+    if (IO.presente) sincrono = 1;
+    if (!f_stato) {
+        if (IO.presente) f_stato = IO.circuito ? "stato/io-qwen.stato" : "stato/io.stato";
+        else f_stato = sincrono ? "stato/sincrono.stato" : "stato/adam0.stato";
+    }
     const int iDT = trova(&r, "DT", R_CONT, 1), iSENSO = trova(&r, "SENSO", R_CONT, 1);
     const int iF = trova(&r, "F", R_DEM, 1), iEV = trova(&r, "EVENTO", R_DEM, 1);
     const int iATT = trova(&r, "ATTENZIONE", R_OUT, 1);
@@ -1150,6 +1303,7 @@ int main(int argc, char **argv)
 
     double *s = alloca_zero(r.n, sizeof *s), *s2 = alloca_zero(r.n, sizeof *s2);
     double *h = alloca_zero(r.h, sizeof *h), *hprec = alloca_zero(r.h, sizeof *hprec);
+    double *h2 = sincrono ? alloca_zero(r.h, sizeof *h2) : NULL;
 
     int usa_tui = !semplice && !traccia && dt_sim <= 0 && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
     if (usa_tui) tui_avvia(ascii);
@@ -1169,13 +1323,23 @@ int main(int argc, char **argv)
         putchar('\n');
     }
 
-    int ok = rinasci ? 0 : carica_stato(f_stato, &r, s);
+    if (sincrono) racconta(3, "clock sincrono · due tick per giro · stato persistente S e H");
+    if (IO.presente) racconta(3, "esperimento 10 · innesto %s · prova «chi sei?» o /aiuto",
+                             IO.attivo ? "collegato" : "assente");
+    int ok = rinasci ? 0 : carica_stato(f_stato, &r, s, sincrono ? h : NULL);
     if (ok == 1) {
         racconta(3, "si risveglia: la memoria di prima è in %s", f_stato);
     } else {
         memcpy(s, r.nascita, r.n * sizeof *s);
-        racconta(3, ok < 0 ? "la memoria in %s è di un'altra rete: nasce di nuovo" : "nasce: stato iniziale dal file dei pesi",
-                 f_stato);
+        if (sincrono) {
+            /* Seconda traiettoria priva di eventi, nata senza contributo del donatore. */
+            int attivo = IO.attivo;
+            IO.attivo = 0;
+            if (IO.presente) s[IO.cpu] = s[IO.ram] = 0.5;
+            attiva(&r, s, h);
+            IO.attivo = attivo;
+        }
+        racconta(3, "nasce: stato iniziale dal file dei pesi");
     }
 
     Mondo m = {0};
@@ -1240,9 +1404,13 @@ int main(int argc, char **argv)
                 CORPO.prossimo = ora + CORPO.periodo;
             }
         }
-        if (CORPO.iCPU >= 0) s[CORPO.iCPU] = CORPO.cpu;
-        if (CORPO.iRAM >= 0) s[CORPO.iRAM] = CORPO.ram;
-        if (CORPO.iGPU >= 0) s[CORPO.iGPU] = CORPO.gpu;
+        /* Il simulatore della replica copia un solo bit per partire in fase.
+         * Da qui in avanti alterna da solo, sul medesimo clock globale. */
+        if (IO.aggancia) {
+            IO.replica = s[IO.sonda] > 0.5;
+            IO.aggancia = 0;
+        }
+        scrivi_corpo(s, ok == 1, dt_sim > 0);
 
         /* 4. ingressi a richiesta, attraverso la maschera dell'attenzione */
         int aperta = s[iATT] >= 0.5;
@@ -1258,11 +1426,11 @@ int main(int argc, char **argv)
             }
         }
         if (in_coda(&m)) {
-            if (aperta) {
+            if (aperta && (!IO.presente || s[IO.turno] < .5)) {
                 s[X.iFT] = 1.0;
                 s[m.coda[m.testa]] = 1.0;
                 m.testa = (m.testa + 1) % CODA;
-            } else if (!m.avvisato_testo) {
+            } else if (!aperta && !m.avvisato_testo) {
                 m.avvisato_testo = 1;
                 racconta(4, "il messaggio aspetta: l'attenzione è chiusa");
             }
@@ -1270,9 +1438,24 @@ int main(int argc, char **argv)
         if (traccia) stampa_traccia(&r, 'S', giro, s);
 
         /* 5. un giro dell'anello */
-        memcpy(hprec, h, r.h * sizeof *h);
-        passo(&r, s, h, s2);
-        memcpy(s, s2, r.n * sizeof *s);
+        const double *regole = sincrono ? h2 : h;
+        memcpy(hprec, regole, r.h * sizeof *hprec);
+        if (sincrono) {
+            tick(&r, s, h, s2, h2);
+            if (traccia) stampa_traccia(&r, 'I', giro, s2);
+            /* Il taglio dispari riceve gli stessi sensi, senza lettere né eventi.
+             * La voce e il racconto osservano la sola traiettoria pari. */
+            s2[iDT] = dt;
+            s2[iSENSO] = m.senso;
+            scrivi_corpo(s2, ok == 1, dt_sim > 0);
+            tick(&r, s2, h2, s, h);
+        } else {
+            attiva(&r, s, h);
+            ritorna(&r, h, s2);
+            memcpy(s, s2, r.n * sizeof *s);
+        }
+
+        if (IO.filo == 3) IO.replica = !IO.replica;
 
         /* 6. racconto delle regole */
         for (int j = 0; j < r.h && m.racconto; j++) {
@@ -1280,8 +1463,8 @@ int main(int argc, char **argv)
             char lab[48];
             snprintf(lab, sizeof lab, "%s", r.hnome[j]);
             for (char *c = lab; *c; c++) if (*c == '_') *c = ' ';
-            if (h[j] > 0 && hprec[j] <= 0) racconta(0, "%s", lab);
-            else if (r.narra[j] == 2 && h[j] <= 0 && hprec[j] > 0) racconta(0, "fine: %s", lab);
+            if (regole[j] > 0 && hprec[j] <= 0) racconta(0, "%s", lab);
+            else if (r.narra[j] == 2 && regole[j] <= 0 && hprec[j] > 0) racconta(0, "fine: %s", lab);
         }
 
         /* 7. la voce: uscite continue lette come testo */
@@ -1318,7 +1501,7 @@ int main(int argc, char **argv)
             while (k > 0 && T.coda[k - 1] == ' ') T.coda[--k] = 0;
             char entra[96] = "";
             if (k > 24) snprintf(entra, sizeof entra, " · ascolta «%.21s…»", T.coda);
-            else if (k > 0) snprintf(entra, sizeof entra, " · ascolta «%s»", T.coda);
+            else if (k > 0) snprintf(entra, sizeof entra, " · ascolta «%.24s»", T.coda);
             char a[64], vivo[256], resto[1024], gpu[16];
             barretta(a, sizeof a, val(s, iINT), 6);
             if (CORPO.gpu_tipo || CORPO.finto) snprintf(gpu, sizeof gpu, "%.0f%%", 100 * CORPO.gpu);
@@ -1396,8 +1579,17 @@ int main(int argc, char **argv)
         *barra = 0;
         mkdir(cartella, 0755);
     }
-    salva_stato(f_stato, &r, s);
+    salva_stato(f_stato, &r, s, sincrono ? h : NULL);
     racconta(3, "si addormenta dopo %ld giri: memoria salvata in %s", giro, f_stato);
     tui_chiudi();
+    if (porta.fd >= 0) close(porta.fd);
+    for (int i = 0; i < T.nstorico; i++) free(T.storico[i]);
+    free(copione);
+    free(IO.circuito);
+    free(s); free(s2); free(h); free(h2); free(hprec);
+    free(r.nome); free(r.ruolo); free(r.hnome); free(r.step); free(r.narra);
+    free(r.b1); free(r.b2); free(r.nascita);
+    free(r.W1.inizio); free(r.W1.col); free(r.W1.val);
+    free(r.W2.inizio); free(r.W2.col); free(r.W2.val);
     return 0;
 }
