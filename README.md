@@ -253,6 +253,17 @@ molte macchie piccole più di poche larghe, e la voce cambia sopra una magnitudo
 Una macchia puntiforme alla volta (`make dove`, 6.000 prove) mostra dove agiscono: sui pesi
 esistenti nel nastro che scandisce la voce e nel suo clock `TICK`, sulle connessioni nuove
 quando partono da unità sempre attive come il battito.
+Classificando le frasi alterate (`make cosa`): sui pesi esistenti la voce soprattutto si
+zittisce (55% delle differenze), sulle connessioni nuove esce testo corrotto (48%).
+
+## Esperimento 14 — piccole reti innestate e macchie di confine
+
+`make innesti` · [documento completo](docs/esperimento-14.md)
+
+Un orologio, un rilevatore del carico massimo e un contatore di eventi si innestano in
+una copia del nucleo congelato: l'ospite resta identico e i moduli seguono esattamente
+le loro regole. Macchie casuali sulla zona dell'innesto creano accoppiamento, ma la
+coesione utile (ascolto e influenza senza danni) compare solo in 7 prove su 420.
 
 ## Teoria delle configurazioni d'anello
 

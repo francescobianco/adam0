@@ -138,14 +138,20 @@ class Macchie:
             out[nome] = (kk[ok], ii[ok], jj[ok], qq[ok])
         return out
 
-    def applica(self, p, sole=None):
-        """Nuovi pesi. sole: indici delle macchie da applicare, tutte se None."""
+    def applica(self, p, sole=None, zona=None):
+        """Nuovi pesi. sole: indici delle macchie da applicare, tutte se None.
+
+        zona: funzione (matrice, righe, colonne) → maschera; la macchia tocca solo quelle celle.
+        """
         z = self.rumore()
         terne = {}
         for nome, (kk, ii, jj, qq) in self.celle(p).items():
+            tieni = np.ones(len(kk), dtype=bool)
             if sole is not None:
-                tieni = np.isin(kk, sole)
-                kk, ii, jj, qq = kk[tieni], ii[tieni], jj[tieni], qq[tieni]
+                tieni &= np.isin(kk, sole)
+            if zona is not None:
+                tieni &= zona(nome, ii, jj)
+            kk, ii, jj, qq = kk[tieni], ii[tieni], jj[tieni], qq[tieni]
             r, c, v = p.terne[nome]
             r = np.concatenate([r, ii])
             c = np.concatenate([c, jj])
