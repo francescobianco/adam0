@@ -39,8 +39,8 @@ const EXPERIMENTS = [
   { id: "01", name: "Chiusura diretta e incrociata", time: "perpetua", mem: false,
     desc: "Rete 2-3-2 con tanh. Chiudere l'anello incrociato con gli stessi pesi cambia l'evoluzione; con i pesi B (colonne d'ingresso scambiate, input iniziale scambiato) l'oscilloscopio mostra la stessa curva.",
     tca: { cut: "O", n: 2, I: 2, O: 2, IO: 2 }, build: benchCurves },
-  { id: "02", name: "Versione stretta sulle reti caotiche", time: "perpetua", mem: false,
-    desc: "Rete caotica. Si cercano pesi per la chiusura incrociata che con lo stesso input diano gli stessi O1 e O2: l'errore è piccolo ma non nullo, e il caos lo amplifica in pochi giri. Il calcolo richiede qualche secondo.",
+  { id: "02", name: "Versione stretta con Lyapunov positivo", time: "perpetua", mem: false,
+    desc: "Si cercano pesi per la chiusura incrociata che con lo stesso input diano gli stessi O1 e O2. Un piccolo errore può crescere in pochi giri. Anche un ciclo instabile può superare la soglia di Lyapunov. Il calcolo richiede qualche secondo.",
     tca: { cut: "O", n: 2, I: 2, O: 2, IO: 2 }, build: benchCurves },
   { id: "03", name: "Il punto di taglio è arbitrario", time: "perpetua", mem: false,
     desc: "Lo stesso anello tagliato sugli output è una 2-3-2, tagliato sui nascosti è una 3-2-3 con gli stessi pesi. Le due curve coincidono esattamente.",
@@ -57,6 +57,15 @@ const EXPERIMENTS = [
   { id: "07", name: "Sinusoide a 2 Hz indipendente dal clock", time: "perpetua", mem: true,
     desc: "Tre generatori sullo stesso clock. Con memoria: riceve il tempo trascorso DT e lo accumula in una fase. Senza memoria: riceve il tempo assoluto T e calcola il seno solo da quello, ma copre solo 30 s. Ingenuo: conta i giri, è a 2 Hz solo a 20 giri/s. Muovi la velocità del clock.",
     tca: { cut: "stato (rete con memoria)", n: 3, I: 1, O: 1, IO: 0, Ic: 1, label: "memoria effettiva: solo φ (33%)" }, build: benchSine },
+  { id: "08", name: "Propagazione sincrona", time: "perpetua", mem: true,
+    desc: "Ogni tick sposta un segnale di un solo strato. Inietta un secondo impulso prima che il primo sia tornato. Puoi invertire l’ordine dei calcoli e controllare che il percorso resti lo stesso.",
+    tca: { cut: "tutti gli strati", n: 35, I: 4, O: 4, IO: 4, label: "una porta per strato" }, build: benchSync },
+  { id: "09", name: "Trapianto di un circuito", time: "perpetua", mem: true,
+    desc: "Al momento dell’evento la rete riceve due carichi. Cambia i valori e osserva per quanto tempo il registro ne conserva il segno rispetto al 50%. Confronta il blocco di Qwen con il controllo casuale.",
+    tca: { cut: "S con il registro", n: 872, I: 5, O: 3, IO: 0, Ic: 3, label: "CPU, RAM, DT ed evento" }, build: benchGraft },
+  { id: "10", name: "Il dialogo e il segnale", time: "perpetua", mem: true,
+    desc: "Parla con il nucleo in tempo simulato. Una replica può superare il confronto passivo. Chiedi ad Adam0 di cambiare il ritmo per vedere se il ritorno segue la sua azione.",
+    tca: { cut: "S", IO: 0, label: "due tick per giro" }, build: benchSelf },
 ];
 
 // ------------------------------------------------------------------ teoria della mente: badge e barra
@@ -732,7 +741,7 @@ const CURVE_SETUP = {
   "01": { api: "/api/exp01", dashed: [false, false, true],
     nets: [{ title: "2-3-2 · chiusura diretta", closure: "direct" }, { title: "2-3-2 · chiusura incrociata", closure: "crossed", note: "stessi pesi, poi pesi B" }] },
   "02": { api: "/api/exp02", dashed: [false, false],
-    nets: [{ title: "2-3-2 caotica · diretta", closure: "direct" }, { title: "2-3-2 · incrociata, pesi cercati", closure: "crossed" }] },
+    nets: [{ title: "2-3-2 · diretta", closure: "direct" }, { title: "2-3-2 · incrociata, pesi cercati", closure: "crossed" }] },
   "03": { api: "/api/exp03", dashed: [false, true],
     nets: [{ title: "anello tagliato su O · 2-3-2", closure: "direct", layers: [2, 3, 2] }, { title: "anello tagliato su H · 3-2-3", closure: "direct", layers: [3, 2, 3] }] },
 };
@@ -864,10 +873,14 @@ function dataTable(panels) {
 
 // ------------------------------------------------------------------ navigazione
 let ctx = { cleanup: [] };
+function showCurrentExperiment() {
+  $('#exp-list [aria-current="true"]').scrollIntoView({ block: "nearest", inline: "center" });
+}
 function renderSidebar(current) {
   $("#exp-list").replaceChildren(...EXPERIMENTS.map((e) => el("button", { class: "exp-item", "aria-current": String(e.id === current), onclick: () => (location.hash = e.id) },
     el("span", { class: "exp-num", text: e.id }), el("span", { class: "exp-name", text: e.name }),
     el("span", { class: "exp-tags" }, el("span", { class: "mini", text: e.time }), el("span", { class: "mini", text: e.mem ? "con memoria" : "senza memoria" })))));
+  showCurrentExperiment();
 }
 function route() {
   const id = (location.hash || "#07").slice(1);
@@ -879,10 +892,15 @@ function route() {
   $("#exp-kicker").textContent = `Esperimento ${exp.id}`;
   $("#exp-title").textContent = exp.name;
   $("#exp-desc").textContent = exp.desc;
-  renderClass(exp, exp.tca);
+  if (exp.tca.n) renderClass(exp, exp.tca);
+  else {
+    $("#exp-badges").replaceChildren();
+    $("#exp-tca").replaceChildren();
+  }
   const table = $("#table");
   table.replaceChildren();
   exp.build(exp, table, ctx);
 }
 window.addEventListener("hashchange", route);
+window.matchMedia("(max-width: 760px)").addEventListener("change", showCurrentExperiment);
 route();

@@ -288,4 +288,68 @@ button:disabled { opacity: 0.45; cursor: default; }
 .monitor-body .w { color: #f2c14e; }
 .monitor-body .r { color: #f07b7b; }
 .monitor-body .i { color: #7fb7f5; }
+
+/* Banchi 08–10. La disposizione segue la larghezza del pannello. */
+.lab {
+  display: grid; grid-template-columns: minmax(240px, 28%) minmax(0, 1fr); align-items: start;
+  gap: 20px; max-width: 1220px; padding: 18px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bench) radial-gradient(var(--bench-dot) 1.2px, transparent 1.2px) 0 0 / 18px 18px;
+}
+.lab > .col { min-width: 0; gap: 16px; }
+.lab .comp { position: relative; }
+.lab .comp-head { padding: 9px 14px; }
+.lab .comp-body { padding: 14px; gap: 12px; }
+.lab :is(input, select) { min-width: 0; max-width: 100%; }
+.lab p { margin: 0; }
+.lab button { min-height: 32px; }
+.lab .facts, .lab-stats { display: flex; flex-wrap: wrap; gap: 10px; }
+.lab .fact { flex: 1; background: var(--surface-2); padding: 8px 12px; border-radius: 6px; white-space: nowrap; }
+.lab .fact .v { font-size: 15px; }
+.lab-slider { display: grid; align-items: center; grid-template-columns: 38px 1fr 44px; }
+.lab-slider output { text-align: right; }
+.lab-slider input { accent-color: var(--series-1); }
+.lab .data-table { width: 100%; font-size: 12px; }
+.lab .data-table :is(td, th) { padding: 6px 8px; }
+.lab .data-table th { background: var(--surface-2); white-space: nowrap; }
+.lab .data-table thead th { position: sticky; top: 0; }
+.lab .table-wrap { margin-top: 0; max-height: 310px; }
+.lab-results th:first-child { text-align: left; }
+.lab-results td { background: linear-gradient(90deg, var(--series-3) var(--accuracy), transparent 0) 0 bottom / 100% 2px no-repeat; }
+.sync-matrix { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.sync-node { min-width: 0; display: flex; flex-direction: column; background: var(--surface-2); padding: 13px; border-radius: 8px; }
+.sync-node strong { font: 600 18px/2 ui-monospace, monospace; }
+.sync-node small { color: var(--accent); min-height: 18px; }
+.sync-dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; min-height: 30px; margin: 6px 0; }
+.sync-dots i { background: var(--led-off); height: 10px; border-radius: 5px; }
+.sync-table td { color: var(--text-secondary); font-family: ui-monospace, monospace; }
+.sync-table .pos { color: var(--series-1); background: color-mix(in srgb, currentColor 11%, transparent); font-weight: 700; }
+.sync-table .neg { color: var(--series-2); background: color-mix(in srgb, currentColor 11%, transparent); font-weight: 700; }
+.lab-chat { height: clamp(210px, 30vh, 390px); overflow: auto; padding: 6px 10px; background: var(--surface-0); border-radius: 8px; }
+.lab-chat > div { display: grid; grid-template-columns: 54px 1fr; gap: 8px; padding: 8px 4px; overflow-wrap: anywhere; }
+.lab-chat b { font-size: 12px; padding-top: 2px; }
+.chat-adam0 b { color: var(--series-7); }
+.chat-tu b { color: var(--series-1); }
+.chat-banco { color: var(--text-secondary); }
+.lab-form { display: flex; gap: 6px; }
+.lab-form input { flex: 1; font: inherit; background: var(--surface-1); border: 1px solid var(--border); color: inherit; border-radius: 7px; padding: 8px 10px; }
+@media (max-width: 1060px) {
+  .exp-head { grid-template-columns: minmax(0, 1fr); }
+  .sync-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  .lab > .col:first-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+}
+@media (max-width: 760px) {
+  .app { display: flex; flex-direction: column; }
+  .sidebar { flex: none; border: none; border-bottom: 1px solid var(--border); }
+  .brand { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px 0; }
+  #exp-list { flex-direction: row; overflow-x: auto; }
+  .exp-item { flex: 0 0 auto; display: flex; gap: 5px; }
+  .sidebar-foot, .exp-tags { display: none; }
+  .main { padding: 12px; }
+  .lab { padding: 8px; }
+  .lab .comp-body { padding: 10px; }
+  .lab button { font-size: 12px; padding: 4px 8px; }
+  .lab > .col:first-child { display: flex; }
+  .lab:has(.lab-chat) > .col:first-child { order: 2; }
+}
 .err { color: var(--red); font-weight: 600; }

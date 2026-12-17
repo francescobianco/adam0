@@ -18,8 +18,10 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
 sys.path.insert(0, str(ROOT.parent / "experiments"))
 
+from webapp import laboratorio  # noqa: E402
 import exp01_loop_232 as e1  # noqa: E402
 import exp02_strict_chaotic as e2  # noqa: E402
 import exp03_cut_point as e3  # noqa: E402
@@ -305,6 +307,10 @@ ROUTES = {
     "/api/exp06/new": api_exp06_new, "/api/exp06/input": api_exp06_input,
     "/api/exp06/step": api_exp06_step,
     "/api/exp07/new": api_exp07_new, "/api/exp07/step": api_exp07_step,
+    "/api/exp08/step": laboratorio.sincrono,
+    "/api/laboratorio": laboratorio.informazioni,
+    "/api/exp09/step": laboratorio.trapianto,
+    "/api/exp10/turn": laboratorio.dialogo,
 }
 
 
