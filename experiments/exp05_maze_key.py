@@ -24,7 +24,7 @@ import argparse
 
 import numpy as np
 
-from exp04_maze import ARROWS, DIRS, ENTRY, EXIT, N_SIDE, cell, neighbor, random_maze, step
+from exp04_maze import ARROWS, ENTRY, EXIT, N_SIDE, cell, neighbor, random_maze, step
 
 iM, iK, iP, iD, iR = 0, 64, 128, 192, 196
 iSTOP, iCHIAVE, iVOCE = 200, 201, 202

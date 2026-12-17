@@ -140,7 +140,7 @@ def main():
     errB = np.array(errB)
     print(f"B) W1'=W1 S, input S x0, O' = O    : esatte (<1e-9) {np.sum(errB < 1e-9)}/{a.trials}")
     for t0, e0, t3 in chaotic:
-        print(f"   orbita caotica: primo scarto {e0:.0e} a t={t0} (arrotondamento), supera 1e-3 a t={t3}")
+        print(f"   primo scarto {e0:.0e} a t={t0} (arrotondamento), supera 1e-3 a t={t3}")
 
     print(f"\n== C) versione stretta: stesso x0, stessi O1,O2 ({a.strict_trials} reti) ==")
     print(f"   fit su {a.T_fit} iterazioni, verifica su {a.T}")

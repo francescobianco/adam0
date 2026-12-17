@@ -1,9 +1,9 @@
 """
-Adam0 - Esperimento 02: versione stretta (stesso x0, stessi O1,O2) solo su reti caotiche.
+Adam0 - Esperimento 02: versione stretta (stesso x0, stessi O1,O2) con Lyapunov positivo.
 
-Si scelgono reti 2-3-2 la cui chiusura diretta è caotica (esponente di Lyapunov
-massimo > 0, stimato col prodotto degli jacobiani + QR) e si cercano pesi W' per la
-chiusura incrociata che riproducano l'orbita.
+Si scelgono reti 2-3-2 con esponente di Lyapunov massimo stimato > 0,02 sulla
+traiettoria diretta e si cercano pesi W' per la chiusura incrociata che riproducano
+l'orbita. Anche un ciclo instabile può superare la soglia (vedi tests/test_teoria.py).
 
 Condizione esatta: g(x0) = y_0  e  g(S y_{t-1}) = y_t  per ogni t.
 Nel caos un confronto di traiettorie diverge comunque (anche B diverge per arrotondamento),
@@ -18,7 +18,10 @@ import argparse
 import numpy as np
 from scipy.optimize import least_squares
 
-from exp01_loop_232 import I2, S, crossed_from_direct_relabel_inputs, run_loop, unpack
+if __package__:
+    from .exp01_loop_232 import I2, S, crossed_from_direct_relabel_inputs, run_loop, unpack
+else:
+    from exp01_loop_232 import I2, S, crossed_from_direct_relabel_inputs, run_loop, unpack
 
 
 def lyapunov(theta, x0, n_skip=300, n=2000):
@@ -66,7 +69,7 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
 
-    # 1) raccolta reti caotiche
+    # 1) raccolta orbite con espansione locale media positiva
     nets, tried = [], 0
     while len(nets) < a.nets:
         tried += 1
@@ -75,7 +78,7 @@ def main():
         lam = lyapunov(th, x0)
         if lam > 0.02:
             nets.append((th, x0, lam))
-    print(f"reti caotiche trovate: {a.nets} su {tried} campionate (lambda > 0.02)\n")
+    print(f"reti selezionate: {a.nets} su {tried} campionate (lambda > 0.02)\n")
 
     T_test = 1000
     T_max = max(a.T_fit)

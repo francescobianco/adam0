@@ -63,7 +63,7 @@ Riferimento per i concetti usati: punto fisso, ciclo, attrattore, coniugio tra m
 **G. Benettin, L. Galgani, A. Giorgilli, J.-M. Strelcyn (1980)**, *Lyapunov characteristic
 exponents for smooth dynamical systems…*, Meccanica.
 Metodo del prodotto degli jacobiani con rinormalizzazione, usato nell'esperimento 02 per
-riconoscere le reti caotiche.
+stimare il massimo esponente di Lyapunov lungo un'orbita.
 
 **H. Sompolinsky, A. Crisanti, H. J. Sommers (1988)**, *Chaos in random neural networks*,
 Physical Review Letters.
@@ -73,8 +73,8 @@ passando da N(0,2) a N(0,3).
 
 **F. Takens (1981)**, *Detecting strange attractors in turbulence*, Lecture Notes in
 Mathematics.
-Da una sola serie osservata si ricostruisce l'intero attrattore. È utile se un giorno si
-legge l'anello da un solo neurone d'uscita.
+Sotto opportune ipotesi, i ritardi di un'osservazione scalare generica permettono di
+ricostruire lo stato. Per una sonda specifica dell'anello occorre verificarle.
 
 ## 4. Reti profonde come anelli srotolati
 
@@ -243,9 +243,9 @@ usato in `least_squares` per cercare i pesi della versione stretta.
   equivale *esattamente* a permutare i pesi. Basta scambiare le uscite, oppure scambiare
   gli ingressi e dare il primo input scambiato. Il modo in cui si chiude l'anello non
   aggiunge capacità: sposta solo l'etichetta dei neuroni.
-- **Esperimento 02.** Se si chiede lo stesso input e gli stessi O1 e O2 dal primo passo,
-  sulle reti caotiche l'equivalenza non è esatta. L'ostacolo è uno solo: il primo passo,
-  prima che l'anello sia entrato in regime.
+- **Esperimento 02.** Con lo stesso input e gli stessi O1 e O2 dal primo passo la
+  ricerca numerica lascia un errore residuo. Un [controesempio](docs/critica-reti-chiuse.md)
+  dimostra che l'equivalenza stretta è impossibile per almeno un'orbita.
 
 Ne esce una tesi più precisa di quella di partenza. **La topologia della chiusura è una
 simmetria dei pesi, valida una volta che il sistema è in evoluzione. Il transitorio

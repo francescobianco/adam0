@@ -1,23 +1,34 @@
 PORT ?= 8000
+PYTHON ?= python3
+# Un thread BLAS per strato. Il parallelismo fra strati è esplicito.
+ESEGUI = OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 $(PYTHON)
+ESPERIMENTO = $(ESEGUI) -m
+INNESTI = nucleo/innesti
+DONATORE = $(INNESTI)/qwen2.5-0.5b-12.safetensors
+CIRCUITO = $(INNESTI)/qwen2.5-0.5b-12.bin
 
 .PHONY: start serve experiments adam0 adam0-prova
+.PHONY: sincrono benchmark donatore verifica-donatore innesto trapianto
+.PHONY: pesi-io adam0-io adam0-io-qwen dialogo dialogo-qwen prova
 
 ## Avvia il banco degli esperimenti e apre la pagina nel browser
 start:
-	python3 webapp/server.py --port $(PORT)
+	$(ESPERIMENTO) webapp.server --port $(PORT)
 
 ## Come start, senza aprire il browser
 serve:
-	python3 webapp/server.py --port $(PORT) --no-browser
+	$(ESPERIMENTO) webapp.server --port $(PORT) --no-browser
 
-## Esegue tutti gli esperimenti da riga di comando
+## Esegue gli esperimenti offline (campione breve per il 02, donatore escluso)
 experiments:
-	cd experiments && python3 exp01_loop_232.py --strict-trials 5
-	cd experiments && python3 exp03_cut_point.py
-	cd experiments && python3 exp04_maze.py --trials 200
-	cd experiments && python3 exp05_maze_key.py --trials 200
-	cd experiments && python3 exp06_number_memory.py
-	cd experiments && python3 exp07_sine_clock.py
+	$(ESEGUI) experiments/exp01_loop_232.py --strict-trials 5
+	$(ESEGUI) experiments/exp02_strict_chaotic.py --nets 2 --T-fit 5 20 --restarts 2
+	$(ESEGUI) experiments/exp03_cut_point.py
+	$(ESEGUI) experiments/exp04_maze.py --trials 200
+	$(ESEGUI) experiments/exp05_maze_key.py --trials 200
+	$(ESEGUI) experiments/exp06_number_memory.py
+	$(ESEGUI) experiments/exp07_sine_clock.py
+	$(MAKE) sincrono dialogo
 
 ## Dà vita al nucleo cognitivo: il processo C che fa girare l'anello per sempre
 adam0:
@@ -26,3 +37,52 @@ adam0:
 ## Verifica il nucleo: processo C contro regole in chiaro, comportamenti, sonno e risveglio
 adam0-prova:
 	$(MAKE) -C nucleo prova
+
+## Esperimento 08, con o senza la misura delle prestazioni
+sincrono:
+	$(ESPERIMENTO) experiments.exp08_sync
+
+benchmark:
+	$(ESPERIMENTO) experiments.exp08_sync --benchmark
+
+## Il download è esplicito. Le prove offline funzionano anche senza il donatore.
+donatore:
+	$(ESPERIMENTO) nucleo.donatore
+
+verifica-donatore:
+	$(ESPERIMENTO) experiments.verifica_qwen
+
+$(DONATORE):
+	@echo "Manca il circuito locale. Esegui make donatore per scaricare il blocco 12 di Qwen." >&2
+	@exit 1
+
+$(CIRCUITO): $(DONATORE) nucleo/donatore.py nucleo/innesto.py nucleo/esporta.py
+	$(ESPERIMENTO) nucleo.esporta
+
+innesto: $(CIRCUITO)
+
+## Esperimento 09, completo di controlli e tracce per ogni seme
+trapianto: $(DONATORE)
+	$(ESPERIMENTO) experiments.exp09_graft --csv risultati/standard.csv --tracce risultati/standard
+	$(ESPERIMENTO) experiments.exp09_graft --difficile --csv risultati/difficile.csv --tracce risultati/difficile
+
+## Esperimento 10. Ciascun profilo ha una memoria e una porta proprie.
+pesi-io:
+	$(MAKE) -C nucleo adam0 pesi/adam0-io.pesi
+
+adam0-io: pesi-io
+	mkdir -p nucleo/stato
+	nucleo/adam0 --sincrono --pesi nucleo/pesi/adam0-io.pesi --stato nucleo/stato/io.stato --porta nucleo/stato/io.porta
+
+adam0-io-qwen: pesi-io innesto
+	mkdir -p nucleo/stato
+	nucleo/adam0 --sincrono --pesi nucleo/pesi/adam0-io.pesi --innesto $(CIRCUITO) --stato nucleo/stato/io-qwen.stato --porta nucleo/stato/io-qwen.porta
+
+dialogo:
+	$(ESPERIMENTO) experiments.exp10_self --repliche
+
+dialogo-qwen: innesto
+	$(ESPERIMENTO) experiments.exp10_self --repliche --innesto $(CIRCUITO)
+
+prova: adam0-prova pesi-io
+	$(ESPERIMENTO) unittest discover -s tests -v

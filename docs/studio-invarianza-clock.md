@@ -2,6 +2,10 @@
 
 Esperimento di riferimento: `experiments/exp07_sine_clock.py`, banco 07 della pagina web.
 
+Per i limiti delle generalizzazioni si veda la
+[nota critica, sezione 4](critica-reti-chiuse.md#4-il-tempo-reale-richiede-una-specifica-del-mondo).
+Include un esempio di composizione esatta dei passi con una mappa non invertibile.
+
 ## 1. Il problema
 
 Una rete chiusa conta **giri**, non secondi. Il giro però lo fa un mezzo fisico: una CPU,

@@ -281,3 +281,34 @@ Da un altro terminale: `echo "ciao" > nucleo/stato/porta`.
 4. **v1 progettato da un agente.** Gli stessi comportamenti, con pesi trovati da un coding
    agent a partire dalla specifica e dal valutatore del v0. Si confronta con il v0.
 5. **Nuovi mondi** che nessuno ha risolto a mano.
+
+## 10. Primo esperimento sul modello di sé
+
+Con `make adam0-io` il processo carica il profilo [Io](nucleo/genera_io.py) e usa un
+solo clock logico. Lo stato persistente comprende il taglio S e lo strato nascosto H.
+In un tick si calcolano insieme `H' = f(S)` e `S' = g(H)`. Due tick formano un giro.
+Gli eventi e le lettere raggiungono una sola delle due traiettorie. Il processo
+ascolta la voce di quella traiettoria. Con `/dormi` si salvano entrambi gli strati.
+I pesi originali e la memoria di `make adam0` restano separati.
+
+Per distinguere la descrizione di sé da una frase imparata, si può cambiare ciò che il
+processo osserva e verificare la risposta su tre piani.
+
+- **Processo.** Il sistema fornisce le cifre del PID e il segnale di ripresa. Dopo il
+  riavvio il nome dell'interlocutore sopravvive. «Il tuo primo PID?» ed «È cambiato
+  il tuo PID?» usano il registro della prima identità osservata. Il confronto con
+  le cifre attuali è indipendente dal segnale di ripresa.
+- **Azione.** La rete emette un bit, confronta il ritorno con la propria previsione e
+  registra l'esito di un cambio di ritmo. Una replica inizialmente in fase la inganna
+  finché non interviene. La prova può partire su richiesta o per iniziativa della rete
+  dopo un periodo di quiete.
+- **Corpo.** Dopo `make donatore`, `make adam0-io-qwen` aggiunge una memoria di CPU e RAM
+  calcolata dall'innesto nell'arco S → H. È possibile rimuoverne il contributo durante
+  il dialogo con `/innesto off` e ripristinarlo con `/innesto on`.
+
+Le frasi, la grammatica limitata e le condizioni di iniziativa sono progettate nei pesi.
+Il fatto che il nucleo si presenti come un software è una scelta di progetto. La prova
+misura la capacità di descrivere stati che cambiano e verificare una previsione. Non
+consente di inferire esperienza soggettiva. Si vedano il
+[protocollo con i risultati](docs/esperimenti-08-10.md) e le
+[critiche alla teoria](docs/critica-reti-chiuse.md).

@@ -1,8 +1,8 @@
 # adam0
 
-Ricerca sulla topologia delle reti neurali chiuse ad anello: l'uscita viene riportata
-all'ingresso a ogni iterazione e si studia l'evoluzione temporale degli output a pesi fissi
-(nessun addestramento).
+Ricerca sulla topologia delle reti neurali chiuse ad anello. L'uscita torna all'ingresso
+e si studia nel tempo la dinamica a pesi fissi. Nell'esperimento 09 si confrontano anche
+interfacce calibrate prima della prova e poi congelate.
 
 Assunto della missione: le reti chiuse non si addestrano con i metodi classici del machine
 learning, ma con coding agent e LLM. Gli agenti progettano e modificano i pesi in modo
@@ -11,6 +11,26 @@ mirato e conducono esperimenti di scoperta automatica. Riferimenti e ragionament
 
 Postulato: Adam0 si occupa solo di applicazioni in cui l'input **sovrascrive** i neuroni su
 cui viene scritto. Le reti in cui l'input si somma allo stato sono fuori dal suo campo.
+
+## Prova il dialogo di Adam0
+
+Avvia `make adam0-io` nel terminale, oppure `make start` e apri il
+[banco 10](http://127.0.0.1:8000/#10). Prova «Chi sei?», «Mi chiamo Ada», «Qual è il tuo
+PID?» e «Come mi chiamo?». Nel terminale `/aiuto` elenca i comandi e `/dormi` salva la
+memoria. Al riavvio chiedi «Il tuo primo PID?» e «Sei lo stesso processo?».
+Il profilo originale resta disponibile con `make adam0`.
+
+Per una prova più interessante, parti con una memoria nuova e seleziona la **replica**
+(`/ritorno replica` nel terminale). Chiedi «Verifica il segnale». Aspetta in silenzio
+o premi «Lascia 16 s di silenzio» nel banco. Il nucleo cambia il ritmo per mettere alla
+prova il ritorno. Ricollega il filo diretto e chiedi «Che cosa hai scoperto?».
+
+Il dialogo ha un lessico italiano limitato e frasi progettate nei pesi. Il nome, il PID
+e l'esito della prova dipendono dallo stato. Queste capacità si possono verificare,
+mentre la sentienza resta una domanda aperta.
+
+[Misure e istruzioni degli esperimenti 08–10](docs/esperimenti-08-10.md) ·
+[Valutazione critica della teoria delle reti chiuse](docs/critica-reti-chiuse.md)
 
 ## Banco degli esperimenti (pagina web)
 
@@ -33,7 +53,9 @@ sonda.
   registro della memoria, analizzatore logico con le regole dei neuroni nascosti accesi.
 - **Monitor seriale** in basso: racconta cosa succede a ogni input e a ogni evento.
 
-Le reti sono quelle vere degli esperimenti, eseguite dal server un giro alla volta.
+Il server esegue le reti degli esperimenti. Dal banco 08 il clock avanza di un singolo
+strato per tick. Il banco 09 mostra anche le misure salvate su otto semi. Il banco 10
+conserva la memoria nella scheda fino a quando si cambia esperimento o si ricarica.
 
 ## Esperimento 01 — rete 2-3-2, chiusura diretta vs incrociata
 
@@ -44,22 +66,22 @@ Le reti sono quelle vere degli esperimenti, eseguite dal server un giro alla vol
   con O1 e O2 scambiati.
 - **B, esatto:** `W1' = W1·S` (si scambiano le colonne dello strato d'ingresso). Uscite
   identiche neurone per neurone, ma l'input iniziale va dato scambiato.
-- **C, stretto (stesso input, stessi O1 e O2):** non esiste una formula chiusa. Basta però che
-  `g(x0) = y0` e `g(S·y_{t-1}) = y_t`: si cercano i pesi W' numericamente.
+- **C, stretto (stesso input, stessi O1 e O2).** Si cercano numericamente pesi W' tali
+  che `g(x0) = y0` e `g(S·y_{t-1}) = y_t`. Un [controesempio esatto](docs/critica-reti-chiuse.md)
+  dimostra che per alcune orbite le due condizioni sono incompatibili.
 
-## Esperimento 02 — versione stretta solo su reti caotiche
+## Esperimento 02 — versione stretta con esponente di Lyapunov positivo
 
 `python3 experiments/exp02_strict_chaotic.py`
 
-Si tengono solo le reti la cui chiusura diretta è caotica (esponente di Lyapunov > 0.02,
-circa l'1% delle reti con pesi ~ N(0,3)). Esito: la versione stretta **non** è esatta.
+Si selezionano le orbite con esponente di Lyapunov stimato > 0,02, circa l'1% del
+campione con pesi ~ N(0,3). Anche un ciclo instabile può superare la soglia.
 Con 20 o più punti dell'orbita l'errore a un passo si ferma intorno a 1e-4 (mediana) e la
 traiettoria incrociata resta vicina alla diretta solo per circa 10 iterazioni.
 
-L'unico ostacolo è il primo passo. I pesi B (`W1·S`) riproducono esattamente tutte le
-transizioni dell'orbita (errore 1e-16) e sbagliano solo `g(x0)`. Con 17 parametri la rete
-non riesce a correggere quel singolo punto senza rovinare gli altri, e il caos amplifica
-lo scarto residuo.
+I pesi B (`W1·S`) riproducono tutte le transizioni successive (errore 1e-16) e
+possono sbagliare `g(x0)`. In queste prove la ricerca numerica con 17 parametri
+lascia uno scarto residuo che la dinamica può amplificare.
 
 ## Esperimento 03 — dove si taglia l'anello è arbitrario
 
@@ -74,7 +96,7 @@ gruppi di neuroni, O (2) e H (3), e la rete che vediamo dipende da dove lo tagli
 
 Con lo stato iniziale corrispondente, `h0 = tanh(W1·x0 + b1)`, la 3-2-3 produce esattamente
 la serie dei nascosti della 2-3-2. Il suo strato nascosto ripercorre la serie degli output.
-Su 2000 reti casuali (10 caotiche) e 300 passi l'errore è **esattamente 0**: i calcoli sono
+Su 2000 reti casuali (10 sopra la soglia dell'esperimento 02) e 300 passi l'errore è **esattamente 0**: i calcoli sono
 gli stessi, letti in un altro punto.
 
 Cosa è arbitrario in una rete chiusa, e a quali condizioni:
@@ -86,9 +108,10 @@ Cosa è arbitrario in una rete chiusa, e a quali condizioni:
 | quale strato chiamo input e quale output | esatti, **gli stessi pesi** (esp. 03) |
 
 Limite: un neurone singolo non è un taglio, perché il segnale passa anche dagli altri
-neuroni dello stesso strato. Leggere un solo neurone è un'osservazione dell'anello. Per
-Takens, in generale, basta a ricostruire la dinamica a regime. Scrivere in un solo neurone,
-invece, restringe gli stati di partenza raggiungibili.
+neuroni dello stesso strato. Leggere un solo neurone è un'osservazione dell'anello.
+Per ricostruire la dinamica dai suoi ritardi occorre verificare le
+[ipotesi sull'osservazione](docs/critica-reti-chiuse.md). Scrivere in un solo neurone
+restringe gli stati di partenza raggiungibili.
 
 ## Esperimento 04 — una rete chiusa che racconta l'uscita da un labirinto
 
@@ -174,8 +197,28 @@ Sotto i 4 giri/s (limite di Nyquist) i campioni sono ancora esatti, ma chi li gu
 un'onda alias. Il clock limita ciò che si osserva, non la correttezza della rete. Lo studio
 spiega cosa serve a una rete per essere indipendente dal mezzo che la fa girare: ricevere il
 tempo, comporre i passi come un flusso continuo e tenere lo stato in coordinate in cui il
-tempo si somma.
+tempo si somma. La [nota critica](docs/critica-reti-chiuse.md) discute quali condizioni
+si generalizzano ad altre dinamiche.
 
+## Esperimenti 08–10 — clock sincrono, trapianto e modello di sé
+
+| Comando | Cosa si verifica |
+|---|---|
+| `make sincrono` | Latenza, ordine, rotazione, confronto con il giro sequenziale e comunicazione tra fasi |
+| `make benchmark` | Tempi e banda con uno, due e quattro thread CPU |
+| `make donatore` | Scarica e verifica solo il blocco MLP 12 e la norma di Qwen2.5-0.5B, circa 25 MiB |
+| `make trapianto` | Confronta cinque condizioni su due protocolli dopo l'estrazione del blocco |
+| `make dialogo` | Esegue il processo C con un copione, un risveglio e 64 prove di riconoscimento del ritorno |
+| `make dialogo-qwen` | Aggiunge la memoria dei carichi e la prova di scollegamento |
+| `make adam0-io-qwen` | Dialogo dal vivo con il circuito già estratto, in una memoria separata |
+| `make prova` | Verifica il nucleo originale e i nuovi esperimenti, saltando i test del donatore se assente |
+
+Il blocco di Qwen entra nel circuito ricorrente della memoria del corpo. La voce
+resta quella dell'anello. Nel protocollo difficile, dopo otto giri, l'accuratezza sui
+carichi è 94,0% con Qwen e 95,0% con il controllo casuale, entrambi con interfaccia
+adattata. Qui il preaddestramento non mostra un vantaggio.
+
+## Teoria delle configurazioni d'anello
 
 [docs/teoria-configurazioni-anello.md](docs/teoria-configurazioni-anello.md) classifica le
 applicazioni delle reti chiuse in base a quali neuroni dello strato di taglio si scrivono,
@@ -223,6 +266,6 @@ risposta sono verificate dalla prova.
   più punti: micro-tagli in lettura (sonde, non disturbano) e in scrittura (sovrascrivono
   dentro l'anello). Da scrivere nella teoria: clock a giro intero e clock a strato,
   equivalenza col taglio unico, proposizione della strozzatura della memoria (la memoria è
-  limitata dalla sezione più stretta non scritta). Esperimento 08 su una rete 5-10-10-10-5
-  chiusa. Apre lo studio del **sondaggio delle reti chiuse che evolvono**: cosa si trova
-  nello spazio latente leggendo dove nessuno guarda.
+  limitata dalla sezione più stretta non scritta). L'esperimento 08 realizza il clock a
+  strato sulla 5-10-10-10-5. Resta da caratterizzare quali interventi intercettano tutte
+  le fasi e quando una sonda permette di ricostruirne lo stato.

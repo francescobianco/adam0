@@ -14,6 +14,12 @@ Le reti ad anello chiuso, insieme alla TCA e al tetraedro, formano il quadro che
 chiamiamo **teoria della mente**. Il nome è una libertà letteraria: non si parla di mente
 umana e non c'è una posizione cognitivista presa in partenza.
 
+> **Campo di validità.** Nel giro sequenziale qui descritto il taglio raccoglie tutto
+> lo stato persistente. Nel [clock sincrono](esperimenti-08-10.md) ogni strato ha
+> memoria propria e un intervento su un solo taglio può lasciare intatte altre fasi.
+> La [nota critica](critica-reti-chiuse.md) distingue stato e letture, esamina P1–P10
+> e propone prove riproducibili per delimitare queste affermazioni.
+
 ---
 
 ## 1. Punto di partenza

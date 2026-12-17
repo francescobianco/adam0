@@ -66,7 +66,7 @@ def main():
 
     print(f"== {a.trials} reti casuali, {a.T} passi, pesi ~ N(0,{a.scale}) ==")
     print(f"errore max tra 2-3-2 (taglio su O) e 3-2-3 (taglio su H): {worst:.1e}")
-    print(f"di cui reti caotiche: {n_chaos}, errore max su di esse: {worst_chaos:.1e}")
+    print(f"di cui reti con Lyapunov stimato > 0,02: {n_chaos}, errore max su di esse: {worst_chaos:.1e}")
 
 
 if __name__ == "__main__":
