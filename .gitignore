@@ -38,3 +38,6 @@ __pycache__/
 # Nucleo Adam0: binario e memoria del processo
 nucleo/adam0
 nucleo/stato/
+nucleo/innesti/
+nucleo/pesi/adam0-io.pesi
+/risultati/
