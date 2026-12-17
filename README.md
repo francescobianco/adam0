@@ -232,6 +232,25 @@ su una o due fasi, 186 588 letture confermano la previsione senza eccezioni. In 
 anello semplice una sonda sulla sola A non vede mai i due bit insieme. Con un arco
 aggiuntivo l'incontro in A avviene se e solo se d è multiplo del periodo del grafo.
 
+## Esperimento 12 — un lettore innestato per le parafrasi
+
+`make lettore parafrasi` · [documento completo](docs/esperimenti-12-13.md)
+
+Embedding e strati 0–3 di Qwen2.5-0.5B, senza gradiente, come lettore a prototipi delle
+18 intenzioni del profilo Io. Sulle parafrasi nuove riconosce il 71,1%, i trigrammi di
+lettere il 74,4%, la stessa architettura casuale il 58,9%, il nucleo attuale il 52,2%.
+Il criterio fissato prima (80% e 10 punti di vantaggio) non è raggiunto: esito negativo.
+
+## Esperimento 13 — macchie
+
+`make macchie` · [documento completo](docs/esperimenti-12-13.md#13--macchie)
+
+Una macchia è un disco di pesi alterati con raggio e magnitudo, applicato a una copia
+del modello congelato. Il processo C riceve solo il file di pesi. Prima mappa su 432
+prove: le connessioni nuove fanno molto più danno delle alterazioni dei pesi esistenti,
+molte macchie piccole più di poche larghe, e la voce cambia sopra una magnitudo fra
+10⁻⁶ e 10⁻³.
+
 ## Teoria delle configurazioni d'anello
 
 [docs/teoria-configurazioni-anello.md](docs/teoria-configurazioni-anello.md) classifica le

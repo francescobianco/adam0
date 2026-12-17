@@ -10,6 +10,7 @@ CIRCUITO = $(INNESTI)/qwen2.5-0.5b-12.bin
 .PHONY: start serve experiments adam0 adam0-prova
 .PHONY: sincrono benchmark donatore verifica-donatore innesto trapianto
 .PHONY: pesi-io adam0-io adam0-io-qwen dialogo dialogo-qwen prova incontro
+.PHONY: lettore parafrasi macchie
 
 ## Avvia il banco degli esperimenti e apre la pagina nel browser
 start:
@@ -87,6 +88,18 @@ dialogo-qwen: innesto
 ## Esperimento 11, previsione topologica e misura per L da 2 a 6
 incontro:
 	$(ESPERIMENTO) experiments.exp11_incontro
+
+## Esperimento 12. Il download è esplicito: circa 127 MB (tokenizer e strati 0-3 di Qwen).
+lettore:
+	$(ESPERIMENTO) nucleo.lettore
+
+parafrasi:
+	$(ESPERIMENTO) experiments.exp12_parafrasi
+
+## Esperimento 13. Le macchie si applicano a una copia del modello congelato.
+macchie:
+	$(ESPERIMENTO) experiments.exp13_macchie --csv docs/risultati/exp13-tutte.csv
+	$(ESPERIMENTO) experiments.exp13_macchie --solo-esistenti --csv docs/risultati/exp13-esistenti.csv
 
 prova: adam0-prova pesi-io
 	$(ESPERIMENTO) unittest discover -s tests -v
