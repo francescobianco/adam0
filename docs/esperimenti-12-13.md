@@ -209,10 +209,38 @@ Il copione usa solo alcune funzioni: una macchia su un registro che il copione n
 risulta innocua, ma potrebbe non esserlo in un altro dialogo. L'effetto dipende anche
 dal segno del rumore, che qui è casuale.
 
+### Che cosa cambiano
+
+[`experiments/exp13_cosa.py`](../experiments/exp13_cosa.py) · `make cosa`
+
+Si rieseguono le 419 macchie puntiformi della fase precedente che cambiano la voce,
+conservando l'istante di ogni frase. Le frasi pulite e macchiate si allineano e ogni
+differenza riceve una categoria: **ritardo** (stesso testo, istante diverso), **lettere**
+(testo simile ma alterato), **altra frase** (un'altra frase intera del repertorio),
+**mancante**, **in più**, **corrotta** (testo fuori repertorio e diverso dall'atteso).
+
+| Modo | Macchie | Ritardo | Lettere | Altra frase | Mancante | In più | Corrotta |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| pesi esistenti | 190 | 5,2% | 17,8% | 7,3% | **54,7%** | 1,6% | 13,4% |
+| tutte le celle | 229 | 16,6% | 12,8% | 4,1% | 12,6% | 6,2% | **47,7%** |
+
+- **Sui pesi esistenti la voce si zittisce.** Una macchia sulle regole del nastro in W1
+  (`nastro_avanti`, `nastro_tieni`) blocca il puntatore: 77–83% delle differenze sono frasi
+  mancanti, perché dopo il blocco non esce più nulla.
+- **L'eco sbaglia frase.** Le macchie su `eco_copia` ed `eco_tieni`, che confrontano la
+  parola nuova con quelle già sentite, fanno dire un'altra frase del repertorio nel 50–56%
+  dei casi. Il nucleo crede di aver già sentito una parola, o il contrario.
+- **Le uscite del nastro sbagliano lettere.** In W2 `nastro_avanti` decide quale lettera
+  esce: 52% lettere alterate, 35% testo corrotto.
+- **Le connessioni nuove corrompono.** Il battito porta il suo ritmo nella voce: 73% testo
+  corrotto. Le macchie sulle uscite dei registri (W2 `tieni`) producono soprattutto ritardi (61%).
+
+L'ipotesi lasciata alla fase precedente, «il nastro dà ritardi e lettere perse», è vera
+solo in parte. Sui pesi esistenti il nastro più spesso si ferma del tutto.
+
 ### Prossimi passi
 
-- **Che cosa cambia.** Classificare le frasi alterate: risposte diverse, silenzi,
-  frasi spezzate, ritardi. Il nastro fa pensare soprattutto a ritardi e lettere perse.
-- Verificare l'ipotesi delle origini sempre attive: l'effetto di una connessione nuova
-  dovrebbe crescere con l'attività media del neurone d'origine durante il copione.
-- Ripetere la mappa sul profilo Io, sulle reti degli esperimenti 01–08 e con altri copioni.
+- Ripetere le tre fasi sul profilo Io, sulle reti degli esperimenti 01–08 e con altri copioni.
+- Verificare che l'effetto di una connessione nuova cresca con l'attività media del
+  neurone d'origine durante il copione.
+- Le macchie nella zona di un innesto sono nell'[esperimento 14](esperimento-14.md).
