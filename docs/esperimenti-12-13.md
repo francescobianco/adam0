@@ -149,10 +149,70 @@ Voce conservata, **solo pesi esistenti**:
    la voce cambia di pochi punti, fra coperture vicine di decine. È ciò che ci si aspetta
    da neuroni a gradino: superata la soglia, la decisione è presa.
 
+### Dove agiscono
+
+[`experiments/exp13_dove.py`](../experiments/exp13_dove.py) · `make dove`
+
+Ogni prova applica **una sola macchia puntiforme** (raggio 0, magnitudo 1), cioè altera o
+crea una sola connessione. In W1 la cella collega un neurone dello stato a una regola, cioè
+a un nascosto del generatore. In W2 collega una regola a un neurone dello stato.
+Per ogni modo si fanno 3.000 prove sullo stesso copione. Gli effetti si raggruppano per
+famiglia, cioè il nome del neurone senza indici: `nastro_avanti_12` → `nastro_avanti`.
+
+| Modo | Voce cambiata | Stato cambiato | Effetti dalle 10 origini più frequenti |
+|---|---:|---:|---:|
+| pesi esistenti | 6,3% | 9,9% | 41% |
+| tutte le celle | 7,6% | 11,4% | 11% |
+
+**Pesi esistenti: il danno sta nel nastro della voce e nel suo orologio.**
+
+| Matrice · famiglia toccata | Prove | Voce cambiata | Perdita media |
+|---|---:|---:|---:|
+| W1 · regola `nastro_avanti` | 77 | 40,3% | 17,1% |
+| W1 · regola `nastro_tieni` | 98 | 24,5% | 10,8% |
+| W1 · regola `eco_avanti` | 70 | 22,9% | 4,8% |
+| W1 · origine `TICK` | 120 | 27,5% | 15,1% |
+| W1 · origine `CAR_invio` | 107 | 15,9% | 2,1% |
+| W1 · regola `tieni` | 63 | 3,2% | 0,7% |
+
+`P_j` è il puntatore al carattere j del nastro della voce e `TICK` vale 1 quando è il
+momento della lettera successiva ([`genera_pesi.py`](../nucleo/genera_pesi.py)).
+`nastro_avanti_j` scatta con P_j + TICK − 1,5 e `nastro_tieni_j` con P_j − TICK − 0,5:
+il margine dalla soglia è 0,5. Un peso alterato di magnitudo 1 basta a farle scattare
+quando non devono, e una lettera esce in anticipo, in ritardo o non esce. I registri che conservano le parole (`tieni`) sono molto più robusti.
+
+**Tutte le celle: il danno è diffuso, e conta l'origine sempre attiva.**
+
+| Matrice · famiglia toccata | Prove | Voce cambiata | Perdita media |
+|---|---:|---:|---:|
+| W2 · regola d'origine `battito` | 50 | 52,0% | 41,0% |
+| W2 · regola d'origine `nastro_avanti` | 214 | 15,4% | 1,7% |
+| W1 · regola `nastro_avanti` | 228 | 10,1% | 1,2% |
+| W1 · neurone d'origine `ECO` | 325 | 2,2% | 0,3% |
+
+Una connessione nuova fa danno quando parte da un neurone che è attivo spesso. Le unità
+del battito oscillano sempre e portano il loro ritmo dove arrivano. Fra le origini più
+dannose di W1 ci sono anche gli ingressi continui `MACCHINA`, `SENSO`, `EVENTO` e
+`QUIETE`, ma con poche prove ciascuno. Le origini che restano a zero durante il copione,
+come gran parte dei registri `ECO`, non trasmettono nulla anche se collegate.
+
+**Dove si propaga.** Nel nucleo si scostano soprattutto `PARLA` e `PARLANDO` (6–8% delle
+macchie) e `DIFF` (3–5%). Le macchie sui pesi che entrano in `BATTITO` ne cambiano lo stato
+in tutte le 15 prove senza cambiare la voce: il battito è un'uscita che la voce non legge.
+
+Questo spiega la prima mappa. Una macchia larga sui pesi esistenti colpisce poche
+famiglie, spesso robuste. Molte macchie puntiformi su tutte le celle hanno buone
+probabilità di creare un collegamento da un'unità sempre attiva.
+
+**Limiti.** Le famiglie con 30–100 prove hanno un'incertezza di circa ±10 punti.
+Il copione usa solo alcune funzioni: una macchia su un registro che il copione non usa
+risulta innocua, ma potrebbe non esserlo in un altro dialogo. L'effetto dipende anche
+dal segno del rumore, che qui è casuale.
+
 ### Prossimi passi
 
-- **Dove cambia.** Riapplicare una macchia alla volta e attribuire ogni scostamento a
-  righe e colonne, cioè ai neuroni e alle regole del generatore.
 - **Che cosa cambia.** Classificare le frasi alterate: risposte diverse, silenzi,
-  frasi spezzate. Confrontare le macchie sui registri, sulla voce e sulle intenzioni.
+  frasi spezzate, ritardi. Il nastro fa pensare soprattutto a ritardi e lettere perse.
+- Verificare l'ipotesi delle origini sempre attive: l'effetto di una connessione nuova
+  dovrebbe crescere con l'attività media del neurone d'origine durante il copione.
 - Ripetere la mappa sul profilo Io, sulle reti degli esperimenti 01–08 e con altri copioni.

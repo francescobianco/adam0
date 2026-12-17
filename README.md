@@ -250,6 +250,9 @@ del modello congelato. Il processo C riceve solo il file di pesi. Prima mappa su
 prove: le connessioni nuove fanno molto più danno delle alterazioni dei pesi esistenti,
 molte macchie piccole più di poche larghe, e la voce cambia sopra una magnitudo fra
 10⁻⁶ e 10⁻³.
+Una macchia puntiforme alla volta (`make dove`, 6.000 prove) mostra dove agiscono: sui pesi
+esistenti nel nastro che scandisce la voce e nel suo clock `TICK`, sulle connessioni nuove
+quando partono da unità sempre attive come il battito.
 
 ## Teoria delle configurazioni d'anello
 

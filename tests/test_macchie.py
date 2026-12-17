@@ -64,5 +64,24 @@ class TestMacchie(unittest.TestCase):
             self.assertEqual(prima, dopo)
 
 
+class TestDove(unittest.TestCase):
+    def test_famiglie_e_nomi(self):
+        from experiments.exp13_dove import famiglia, nomi
+        self.assertEqual(famiglia("eco_copia_6_y"), "eco_copia")
+        self.assertEqual(famiglia("nastro_tieni_12"), "nastro_tieni")
+        self.assertEqual(famiglia("TICK"), "TICK")
+        p = M.leggi(PESI)
+        stato, nascosti = nomi(p)
+        self.assertEqual((len(nascosti), len(stato)), p.forme["W1"])
+
+    def test_campione_replicabile(self):
+        from experiments.exp13_dove import campione
+        p = M.leggi(PESI)
+        self.assertEqual(campione(p, 50, "tutte", 0), campione(p, 50, "tutte", 0))
+        for _, m, i, j in campione(p, 50, "esistenti", 0):
+            r, c, _ = p.terne[M.MATRICI[m]]
+            self.assertTrue(((r == i) & (c == j)).any())
+
+
 if __name__ == "__main__":
     unittest.main()

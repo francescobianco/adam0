@@ -10,7 +10,7 @@ CIRCUITO = $(INNESTI)/qwen2.5-0.5b-12.bin
 .PHONY: start serve experiments adam0 adam0-prova
 .PHONY: sincrono benchmark donatore verifica-donatore innesto trapianto
 .PHONY: pesi-io adam0-io adam0-io-qwen dialogo dialogo-qwen prova incontro
-.PHONY: lettore parafrasi macchie
+.PHONY: lettore parafrasi macchie dove
 
 ## Avvia il banco degli esperimenti e apre la pagina nel browser
 start:
@@ -100,6 +100,10 @@ parafrasi:
 macchie:
 	$(ESPERIMENTO) experiments.exp13_macchie --csv docs/risultati/exp13-tutte.csv
 	$(ESPERIMENTO) experiments.exp13_macchie --solo-esistenti --csv docs/risultati/exp13-esistenti.csv
+
+## Esperimento 13, seconda fase: una macchia puntiforme alla volta
+dove:
+	$(ESPERIMENTO) experiments.exp13_dove
 
 prova: adam0-prova pesi-io
 	$(ESPERIMENTO) unittest discover -s tests -v
