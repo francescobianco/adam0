@@ -66,6 +66,9 @@ const EXPERIMENTS = [
   { id: "10", name: "Il dialogo e il segnale", time: "perpetua", mem: true,
     desc: "Parla con il nucleo in tempo simulato. Una replica può superare il confronto passivo. Chiedi ad Adam0 di cambiare il ritmo per vedere se il ritorno segue la sua azione.",
     tca: { cut: "S", IO: 0, label: "due tick per giro" }, build: benchSelf },
+  { id: "11", name: "Quando due impulsi si incontrano", time: "perpetua", mem: true,
+    desc: "Due bit sovrascrivono A a distanza di d tick. La topologia prevede, prima dei pesi, da quale tick una sonda può dire se sono uguali. Sposta l’arco aggiuntivo, cambia la distanza e confronta la previsione con la lettura migliore.",
+    tca: { cut: "A", n: 1, I: 1, O: 1, IO: 1, label: "un neurone scritto e letto" }, build: benchMeet },
 ];
 
 // ------------------------------------------------------------------ teoria della mente: badge e barra

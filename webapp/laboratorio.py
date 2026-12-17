@@ -10,6 +10,7 @@ import numpy as np
 
 from experiments.exp08_sync import DIM, trasporto
 from experiments.exp09_graft import CONDIZIONI
+from experiments import exp11_incontro as e11
 from nucleo import genera_pesi as g, ospite
 from nucleo.anello import Anello
 from nucleo.donatore import ARCHIVIO
@@ -192,3 +193,30 @@ def dialogo(body):
                  "REGISTRATO", "MCPU", "MRAM")
     return {"state": _salva(a), "replay": replica if filo == "replica" else None,
             "steps": giro + 1, "phrases": frasi, "probe": {k: float(s[i[k]]) for k in osservati}}
+
+
+def incontro(body):
+    """Banco 11. La previsione topologica e la misura sugli stessi tick."""
+    L, d = int(body.get("L", 4)), int(body.get("d", 1))
+    if not 2 <= L <= 8 or not 1 <= d <= 2 * L:
+        raise ValueError("scegli L da 2 a 8 e d da 1 a 2L")
+    arco = body.get("link")
+    if arco is not None:
+        arco = (int(arco[0]), int(arco[1]))
+        if arco not in e11.collegamenti(L):
+            raise ValueError("arco non valido")
+    k = body.get("probe")
+    sonda = (0,) if k is None else (0, int(k))
+    if not all(0 <= i < L for i in sonda) or len(set(sonda)) != len(sonda):
+        raise ValueError("seconda fase non valida")
+    famiglia = body.get("family", "conteggio")
+    if famiglia not in e11.FAMIGLIE:
+        raise ValueError("famiglia di pesi sconosciuta")
+    T_max = d + 3 * L
+    primo, possibile = e11.previsione(L, d, arco, sonda, T_max)
+    storia, _ = e11.raggiungibili(L, d, arco, T_max)
+    rng = np.random.default_rng(int(body.get("seed", 0)) % 2**32)
+    esiti = e11.misura(L, d, arco, [sonda], T_max, rng, famiglia, ordine_casuale=True)[sonda]
+    righe = [{"t": t, "b1": sorted(r1), "b2": sorted(r2), "possible": possibile[t],
+              "correct": int(esiti[t][0]), "margin": float(esiti[t][1])} for t, r1, r2 in storia if t <= T_max]
+    return {"first": primo, "period": e11.periodo(L, arco), "probe": list(sonda), "rows": righe}

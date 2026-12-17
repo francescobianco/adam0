@@ -213,3 +213,7 @@ quel tick, sull'intera tabella di verità bilanciata, indicherebbe una dipendenz
 il modello ha tralasciato. Dopo quel tick il successo è possibile e va dimostrato.
 Qui vedo il valore di Adam0. Dalla topologia si ricava una previsione sui limiti
 di una capacità e poi si prova a smentirla con un intervento minimo.
+
+L'[esperimento 11](esperimento-11.md) realizza questa proposta. La previsione
+topologica non è mai stata smentita, e ne è emersa una legge: con un arco aggiuntivo
+i due impulsi si incontrano in A solo se la loro distanza è multipla del periodo del grafo.

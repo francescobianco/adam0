@@ -353,3 +353,12 @@ button:disabled { opacity: 0.45; cursor: default; }
   .lab:has(.lab-chat) > .col:first-child { order: 2; }
 }
 .err { color: var(--red); font-weight: 600; }
+
+/* Banco 11 */
+.meet-table td { text-align: center; font-family: ui-monospace, monospace; color: var(--text-secondary); }
+.meet-table .meet-b1 { color: var(--series-1); background: color-mix(in srgb, var(--series-1) 14%, transparent); font-weight: 700; }
+.meet-table .meet-b2 { color: var(--series-2); background: color-mix(in srgb, var(--series-2) 14%, transparent); font-weight: 700; }
+.meet-table .meet-both { color: var(--series-7); background: color-mix(in srgb, var(--series-7) 18%, transparent); font-weight: 700; }
+.meet-table .meet-probe { box-shadow: inset 0 0 0 1px var(--series-3); }
+.meet-table tr.meet-ok td:first-child { color: var(--series-3); font-weight: 700; }
+.meet-table .meet-bad { color: #d63031; font-weight: 700; }

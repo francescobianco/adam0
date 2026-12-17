@@ -266,3 +266,72 @@ async function benchSelf(exp, root, ctx) {
     sample.append(el("button", { text: msg, onclick: () => perform(msg) }));
   clear();
 }
+
+// Banco 11. Il server calcola previsione e misura, la scheda disegna la griglia spazio-tempo.
+function benchMeet(exp, root, ctx) {
+  const NOMI = "ABCDEFGH";
+  const L = labSelect("Lunghezza", [2, 3, 4, 5, 6, 7, 8].map(n => [n, `L = ${n} strati`]));
+  const d = el("select", { "aria-label": "Distanza fra gli impulsi" });
+  const link = el("select", { "aria-label": "Arco aggiuntivo" });
+  const probe = el("select", { "aria-label": "Seconda fase letta" });
+  const family = labSelect("Pesi", [["conteggio", "Pesi a conteggio · progettati"], ["lineare", "Casuali lineari"], ["tanh", "Casuali con tanh"]]);
+  const again = el("button", { text: "Altri pesi casuali" });
+  const stats = el("div"), grid = el("div", { class: "table-wrap meet-table" });
+  const status = el("div", { class: "muted", role: "status" });
+  let seed = 0, request = 0;
+  L.value = "4";
+  function options() {
+    const n = Number(L.value), keep = [d.value, link.value, probe.value];
+    d.replaceChildren(...Array.from({ length: 2 * n }, (_, i) => el("option", { value: i + 1, text: `d = ${i + 1} tick` })));
+    const archi = [["", "Nessun arco · anello semplice"]];
+    for (let s = 0; s < n; s++) for (let r = 0; r < n; r++)
+      if (r !== (s + 1) % n) archi.push([`${s},${r}`, s === r ? `${NOMI[s]} → ${NOMI[r]} · memoria locale` : `${NOMI[s]} → ${NOMI[r]}`]);
+    link.replaceChildren(...archi.map(([value, text]) => el("option", { value, text })));
+    probe.replaceChildren(el("option", { value: "", text: "Sonda solo su A" }),
+      ...Array.from({ length: n - 1 }, (_, i) => el("option", { value: i + 1, text: `Sonda su A e ${NOMI[i + 1]}` })));
+    for (const [sel, v] of [[d, keep[0]], [link, keep[1]], [probe, keep[2]]])
+      if ([...sel.options].some(o => o.value === v)) sel.value = v;
+  }
+  async function run() {
+    const mine = ++request, n = Number(L.value);
+    status.textContent = "Calcolo…";
+    try {
+      const r = await api("/api/exp11/run", { L: n, d: Number(d.value), family: family.value, seed,
+        link: link.value ? link.value.split(",").map(Number) : null, probe: probe.value ? Number(probe.value) : null });
+      if (mine !== request) return;
+      const fallite = r.rows.filter(x => x.correct !== (x.possible ? 4 : 2)).length;
+      const possibili = r.rows.filter(x => x.possible);
+      const margine = possibili.length ? Math.min(...possibili.map(x => x.margin)) : null;
+      stats.replaceChildren(labStats([["Primo tick previsto", r.first == null ? "mai" : `T* = ${r.first}`],
+        ["Periodo del grafo", r.period], ["Smentite", `${fallite} su ${r.rows.length}`],
+        ["Margine minimo", margine == null ? "—" : margine.toPrecision(2)]]));
+      const testa = el("tr", {}, el("th", { text: "Tick" }), ...Array.from({ length: n }, (_, i) =>
+        el("th", { text: NOMI[i], class: r.probe.includes(i) ? "meet-probe" : "" })),
+        el("th", { text: "Prevista" }), el("th", { text: "Misurata" }));
+      const corpo = r.rows.map(x => el("tr", { class: x.possible ? "meet-ok" : "" }, el("td", { text: x.t }),
+        ...Array.from({ length: n }, (_, i) => {
+          const a = x.b1.includes(i), b = x.b2.includes(i);
+          return el("td", { text: a && b ? "1·2" : a ? "1" : b ? "2" : "",
+            class: `${a && b ? "meet-both" : a ? "meet-b1" : b ? "meet-b2" : ""} ${r.probe.includes(i) ? "meet-probe" : ""}` });
+        }),
+        el("td", { text: x.possible ? "4/4" : "2/4" }),
+        el("td", { text: `${x.correct}/4`, class: x.correct !== (x.possible ? 4 : 2) ? "meet-bad" : "" })));
+      grid.replaceChildren(el("table", { class: "data-table" }, el("thead", {}, testa), el("tbody", {}, ...corpo)));
+      status.textContent = fallite ? "La misura smentisce la previsione." : "La misura conferma la previsione a ogni tick.";
+    } catch (e) { if (mine === request) status.textContent = e.message; }
+  }
+  L.onchange = () => { options(); run(); };
+  d.onchange = link.onchange = probe.onchange = family.onchange = run;
+  again.onclick = () => { seed++; run(); };
+  options();
+  labLayout(root, [
+    labPanel("tool", "Topologia", L, d, link, probe),
+    labPanel("input", "Pesi e lettura", family, again,
+      el("small", { class: "muted", text: "La lettura misurata è la migliore funzione deterministica di ciò che legge la sonda, sulle quattro coppie di bit. L’ordine di calcolo cambia a ogni tick." })),
+  ], [
+    labPanel("probe", "Previsione e misura", stats, status),
+    labPanel("net", "Dove può trovarsi ciascun bit · 1 il primo, 2 il secondo", grid,
+      el("div", { class: "muted", text: "Le colonne evidenziate sono lette dalla sonda. Nelle righe evidenziate la sonda può dipendere da entrambi i bit." })),
+  ]);
+  run();
+}

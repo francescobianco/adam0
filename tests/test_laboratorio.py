@@ -26,6 +26,14 @@ class TestLaboratorio(unittest.TestCase):
     def setUpClass(cls):
         exp10.prepara()
 
+    def test_incontro(self):
+        r = json.loads(json.dumps(lab.incontro({"L": 4, "d": 1, "link": [1, 3], "family": "tanh"})))
+        self.assertEqual((r["first"], r["period"]), (4, 1))
+        self.assertTrue(all(x["correct"] == (4 if x["possible"] else 2) for x in r["rows"]))
+        for errato in ({"L": 9}, {"L": 4, "link": [0, 1]}, {"L": 4, "probe": 0}, {"family": "x"}):
+            with self.assertRaises(ValueError):
+                lab.incontro(errato)
+
     def test_tick_con_due_impulsi(self):
         for inverso in (False, True):
             stato = lab.sincrono(dict(pulses=[1, None, None, None], reverse=inverso))

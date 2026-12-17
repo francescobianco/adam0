@@ -218,6 +218,20 @@ resta quella dell'anello. Nel protocollo difficile, dopo otto giri, l'accuratezz
 carichi è 94,0% con Qwen e 95,0% con il controllo casuale, entrambi con interfaccia
 adattata. Qui il preaddestramento non mostra un vantaggio.
 
+## Esperimento 11 — quando due impulsi possono incontrarsi
+
+`make incontro` · [documento completo](docs/esperimento-11.md)
+
+Due bit sovrascrivono a distanza di d tick l'unico neurone di A. Una sonda deve dire se
+sono uguali. Dalla sola topologia si calcola il primo tick in cui la sonda può dipendere
+da entrambi. Prima di quel tick qualunque lettura indovina esattamente 2 casi su 4. Dopo,
+una rete con tutti i pesi uguali a 1 arriva a 4 su 4 con margine almeno 2.
+
+Su 740 configurazioni, con L da 2 a 6, ogni posizione di un arco aggiuntivo e sonde
+su una o due fasi, 186 588 letture confermano la previsione senza eccezioni. In un
+anello semplice una sonda sulla sola A non vede mai i due bit insieme. Con un arco
+aggiuntivo l'incontro in A avviene se e solo se d è multiplo del periodo del grafo.
+
 ## Teoria delle configurazioni d'anello
 
 [docs/teoria-configurazioni-anello.md](docs/teoria-configurazioni-anello.md) classifica le

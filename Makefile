@@ -9,7 +9,7 @@ CIRCUITO = $(INNESTI)/qwen2.5-0.5b-12.bin
 
 .PHONY: start serve experiments adam0 adam0-prova
 .PHONY: sincrono benchmark donatore verifica-donatore innesto trapianto
-.PHONY: pesi-io adam0-io adam0-io-qwen dialogo dialogo-qwen prova
+.PHONY: pesi-io adam0-io adam0-io-qwen dialogo dialogo-qwen prova incontro
 
 ## Avvia il banco degli esperimenti e apre la pagina nel browser
 start:
@@ -28,7 +28,7 @@ experiments:
 	$(ESEGUI) experiments/exp05_maze_key.py --trials 200
 	$(ESEGUI) experiments/exp06_number_memory.py
 	$(ESEGUI) experiments/exp07_sine_clock.py
-	$(MAKE) sincrono dialogo
+	$(MAKE) sincrono dialogo incontro
 
 ## Dà vita al nucleo cognitivo: il processo C che fa girare l'anello per sempre
 adam0:
@@ -83,6 +83,10 @@ dialogo:
 
 dialogo-qwen: innesto
 	$(ESPERIMENTO) experiments.exp10_self --repliche --innesto $(CIRCUITO)
+
+## Esperimento 11, previsione topologica e misura per L da 2 a 6
+incontro:
+	$(ESPERIMENTO) experiments.exp11_incontro
 
 prova: adam0-prova pesi-io
 	$(ESPERIMENTO) unittest discover -s tests -v

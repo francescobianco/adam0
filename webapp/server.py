@@ -311,6 +311,7 @@ ROUTES = {
     "/api/laboratorio": laboratorio.informazioni,
     "/api/exp09/step": laboratorio.trapianto,
     "/api/exp10/turn": laboratorio.dialogo,
+    "/api/exp11/run": laboratorio.incontro,
 }
 
 
